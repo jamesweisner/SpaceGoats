@@ -2,7 +2,7 @@
 
 ## Big Picture Goals
 
-This project is pirmarily for my professional portfolio to demonstrate capability with agentic coding. As such:
+This project is primarily for my professional portfolio to demonstrate capability with agentic coding. As such:
 
 - Prefer simple, understandable solutions over unnecessary abstractions.
 - Minimize dependencies and infrastructure complexity.
@@ -18,7 +18,7 @@ Keep implementations consistent with the established architecture decision.
 Ask before making significant architectural changes or introducing additional complexity.
 Architecture decisions are documented in `docs/adr/` using the filename format:
 
-`####-description-here.txt`
+`####-description-here.md`
 
 ### Working with ADRs
 

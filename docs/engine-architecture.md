@@ -18,13 +18,13 @@ Worlds with no connected players leave memory after a grace period of 5 minutes.
 
 There's a generative algorithm to create all rooms when the player first enters the world.
 
-Most of these are simple numerical values often representing count or quality. For example, if road = 0 that means it's not connected to the road network. 1 means privative roads, 2 means paved, etc. Iron = 0 means no iron ore, 1 means one unit remaining in the ground, 100 means 100 units remaining.
+Most of these are simple numerical values often representing count or quality. For example, if road = 0 that means it's not connected to the road network. 1 means primative roads, 2 means paved, etc. Iron = 0 means no iron ore, 1 means one unit remaining in the ground, 100 means 100 units remaining.
 
 ## Permits
 
 Game progression is mainly gated by "permits" (like number of backup avatars you're allowed to have, number of goats you're allowed to birth, etc.), gathering in-situ resources, and expanding the city. Permits can be acquired by making the corporation happy (doing quests and unlocking achievements) or discovering destroyed/broken technology on the map. So exploration is rewarded, and so is expansion/growth. This permit system combines the fun of player choice from your typical skill tree with the excitement and adventure of an open world game.
 
-# Mobs
+## Mobs
 
 Mobs have a type { humanoid, quadruped, alien, or bot }. Each type has a specific layout of slots for technology ("tech"). Each type is associated with specific game behavior:
 
@@ -38,7 +38,7 @@ The player can acquire items up to a weight limit and unload them at any room co
 
 Mobs ("mobile entities") in this game are passive, not active. They only passively respond to player events. So in a battle when you attack a plant with a flame thrower, it swings it's spike-filled tentacles at you in response to the attack and hits you back. This way a mobile player can put their phone down when life interrupts them. A player's turn in battle also invokes members of their party to take their turn, too. The player can be in a party with other mobs like goats, herding dogs (to make the goats fight), and robots like drones and, eventually, autonomous tanks. The player can only control one avatar at a time, and this avatar can be "destroyed" when it's HP hits zero. They can create new a new one or, better yet, send control to a backup avatar. When you take control of an avatars it activate starting at the center of the map, because there is no actual "location" for items in inventory. The player can choose which of their avatars to swap to at any time, at the cost of moving back to the center of the map.
 
-# Rooms
+## Rooms
 
 The game world consists of MUD-style "rooms" on a grid. Each game world is roughly circular on a simple Euclidean grid. So you can move n/s/e/w from and room to its adjacent room, up to the world boundary defined by a geometric radius from the center room. The world is procedurally generated from a set of rules and an initial seed. Rooms have properties like these:
 
