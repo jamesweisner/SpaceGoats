@@ -24,47 +24,85 @@ func tempDB(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "world.db")
 }
 
-func TestMove(t *testing.T) {
-	w := newTestWorld(t, tempDB(t))
-	w.move("n")
-	w.move("e")
-	if w.x != 1 || w.y != -1 {
-		t.Fatalf("got (%d,%d), want (1,-1)", w.x, w.y)
+func newClient(playerID string) *Client {
+	return &Client{PlayerID: playerID, send: make(chan []byte, clientSendSize)}
+}
+
+// join connects a client and drains the snapshot it gets.
+func join(t *testing.T, w *World, c *Client) {
+	t.Helper()
+	w.events <- Event{Kind: EventJoin, Client: c}
+	w.runBatch()
+	var s snapshotMsg
+	recv(t, c, &s)
+	if s.Type != "snapshot" {
+		t.Fatalf("got %q, want snapshot", s.Type)
 	}
-	if w.move("up") {
+}
+
+func recv(t *testing.T, c *Client, v any) {
+	t.Helper()
+	select {
+	case msg := <-c.send:
+		if err := json.Unmarshal(msg, v); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("client %s got no message", c.PlayerID)
+	}
+}
+
+func TestMoveClearsRooms(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	join(t, w, newClient("a"))
+	if !w.cleared[Pos{0, 0}] {
+		t.Fatal("start room not cleared")
+	}
+	w.move("a", "n")
+	w.move("a", "e")
+	if got := w.players["a"]; got != (Pos{1, -1}) {
+		t.Fatalf("at %v, want {1 -1}", got)
+	}
+	if !w.cleared[Pos{0, -1}] || !w.cleared[Pos{1, -1}] {
+		t.Fatal("entered rooms not cleared")
+	}
+	if w.cleared[Pos{1, 0}] {
+		t.Fatal("unvisited room cleared")
+	}
+	if w.move("a", "up") {
 		t.Fatal("unknown direction accepted")
 	}
 }
 
 func TestMoveStopsAtWorldEdge(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
+	join(t, w, newClient("a"))
 	for i := 0; i < worldRadius; i++ {
-		if !w.move("e") {
+		if !w.move("a", "e") {
 			t.Fatalf("move %d rejected inside the world", i+1)
 		}
 	}
-	if w.move("e") {
+	if w.move("a", "e") {
 		t.Fatal("moved past the world edge")
-	}
-	if w.x != worldRadius {
-		t.Fatalf("x = %d, want %d", w.x, worldRadius)
 	}
 }
 
 // queueMoves queues n moves that alternate east and west so they all succeed.
-func queueMoves(w *World, n int) {
+func queueMoves(c *Client, w *World, n int) {
 	for i := 0; i < n; i++ {
 		dir := "e"
 		if i%2 == 1 {
 			dir = "w"
 		}
-		w.events <- Event{Kind: EventMove, Dir: dir}
+		w.events <- Event{Kind: EventMove, Client: c, Dir: dir}
 	}
 }
 
 func TestBatchCutWhenQueueEmpty(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	queueMoves(w, 3)
+	c := newClient("a")
+	join(t, w, c)
+	queueMoves(c, w, 3)
 	if n := w.runBatch(); n != 3 {
 		t.Fatalf("batch size %d, want 3", n)
 	}
@@ -72,7 +110,9 @@ func TestBatchCutWhenQueueEmpty(t *testing.T) {
 
 func TestBatchCutAtSizeCap(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	queueMoves(w, batchMaxEvents+10)
+	c := newClient("a")
+	join(t, w, c)
+	queueMoves(c, w, batchMaxEvents+10)
 	if n := w.runBatch(); n != batchMaxEvents {
 		t.Fatalf("batch size %d, want %d", n, batchMaxEvents)
 	}
@@ -83,64 +123,91 @@ func TestBatchCutAtSizeCap(t *testing.T) {
 
 func TestBatchCutAtAgeCap(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
+	c := newClient("a")
+	join(t, w, c)
 	w.maxAge = 0 // Every batch is already too old after its first event.
-	queueMoves(w, 3)
+	queueMoves(c, w, 3)
 	if n := w.runBatch(); n != 1 {
 		t.Fatalf("batch size %d, want 1", n)
 	}
 }
 
-func TestClientsGetStateAfterCommit(t *testing.T) {
+func TestMultiplayerUpdates(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	a := &Client{send: make(chan []byte, clientSendSize)}
-	b := &Client{send: make(chan []byte, clientSendSize)}
-	w.events <- Event{Kind: EventJoin, Client: a}
+	a, b := newClient("a"), newClient("b")
+	join(t, w, a)
+
+	// B joining: A hears B came online; B's snapshot includes A.
 	w.events <- Event{Kind: EventJoin, Client: b}
+	w.runBatch()
+	var up updateMsg
+	recv(t, a, &up)
+	if _, ok := up.Players["b"]; !ok {
+		t.Fatalf("a's update %+v missing b", up)
+	}
+	var snap snapshotMsg
+	recv(t, b, &snap)
+	if snap.You != "b" || len(snap.Players) != 2 {
+		t.Fatalf("b's snapshot %+v, want you=b and 2 players", snap)
+	}
+
+	// A moving: both hear about the move and the newly cleared room.
 	w.events <- Event{Kind: EventMove, Client: a, Dir: "s"}
 	w.runBatch()
+	for _, c := range []*Client{a, b} {
+		var up updateMsg
+		recv(t, c, &up)
+		if up.Players["a"] != (Pos{0, 1}) || len(up.Cleared) != 1 || up.Cleared[0] != (Pos{0, 1}) {
+			t.Fatalf("client %s got %+v", c.PlayerID, up)
+		}
+	}
 
-	for name, c := range map[string]*Client{"a": a, "b": b} {
-		if len(c.send) != 1 {
-			t.Fatalf("client %s got %d messages, want 1", name, len(c.send))
-		}
-		var got stateMsg
-		if err := json.Unmarshal(<-c.send, &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.X != 0 || got.Y != 1 {
-			t.Fatalf("client %s got (%d,%d), want (0,1)", name, got.X, got.Y)
-		}
+	// B leaving: A hears B is gone.
+	w.events <- Event{Kind: EventLeave, Client: b}
+	w.runBatch()
+	up = updateMsg{}
+	recv(t, a, &up)
+	if len(up.Gone) != 1 || up.Gone[0] != "b" {
+		t.Fatalf("a's update %+v, want b gone", up)
 	}
 }
 
-func TestRejectedMoveNotifiesOnlySender(t *testing.T) {
+func TestSamePlayerTwoClients(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	a := &Client{send: make(chan []byte, clientSendSize)}
-	b := &Client{send: make(chan []byte, clientSendSize)}
-	w.events <- Event{Kind: EventJoin, Client: a}
-	w.events <- Event{Kind: EventJoin, Client: b}
-	w.runBatch()
-	<-a.send
-	<-b.send
+	tab1, tab2 := newClient("a"), newClient("a")
+	join(t, w, tab1)
+	join(t, w, tab2)
+	<-tab1.send // Update from tab2 joining.
 
-	w.events <- Event{Kind: EventMove, Client: a, Dir: "up"}
+	// Closing one tab leaves the player online.
+	w.events <- Event{Kind: EventLeave, Client: tab2}
 	w.runBatch()
-	if len(a.send) != 1 || len(b.send) != 0 {
-		t.Fatalf("a got %d, b got %d; want 1 and 0", len(a.send), len(b.send))
+	if w.online["a"] != 1 || len(tab1.send) != 0 {
+		t.Fatalf("online=%d, tab1 queued %d; want 1 and 0", w.online["a"], len(tab1.send))
 	}
 }
 
-func TestPositionPersistsAcrossRestart(t *testing.T) {
+func TestStatePersistsAcrossRestart(t *testing.T) {
 	path := tempDB(t)
 
 	w := newTestWorld(t, path)
-	w.events <- Event{Kind: EventMove, Dir: "e"}
-	w.events <- Event{Kind: EventMove, Dir: "n"}
+	c := newClient("a")
+	join(t, w, c)
+	w.events <- Event{Kind: EventMove, Client: c, Dir: "e"}
+	w.events <- Event{Kind: EventMove, Client: c, Dir: "n"}
 	w.runBatch()
 	w.store.Close()
 
 	w = newTestWorld(t, path)
-	if w.x != 1 || w.y != -1 {
-		t.Fatalf("reloaded (%d,%d), want (1,-1)", w.x, w.y)
+	if got := w.players["a"]; got != (Pos{1, -1}) {
+		t.Fatalf("reloaded at %v, want {1 -1}", got)
+	}
+	for _, p := range []Pos{{0, 0}, {1, 0}, {1, -1}} {
+		if !w.cleared[p] {
+			t.Fatalf("room %v not cleared after reload", p)
+		}
+	}
+	if len(w.cleared) != 3 {
+		t.Fatalf("%d cleared rooms, want 3", len(w.cleared))
 	}
 }

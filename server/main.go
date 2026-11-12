@@ -4,6 +4,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"regexp"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -31,15 +32,24 @@ func main() {
 	log.Fatal(http.ListenAndServe(*addr, nil))
 }
 
+// Each device picks a random UUID and keeps it in localStorage. This is
+// identification, not authentication: Google OAuth will replace it.
+var playerIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // serveClient reads commands from one websocket and queues them as events.
 func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
+	playerID := r.URL.Query().Get("player")
+	if !playerIDPattern.MatchString(playerID) {
+		http.Error(rw, "missing or invalid player id", http.StatusBadRequest)
+		return
+	}
 	conn, err := websocket.Accept(rw, r, nil)
 	if err != nil {
 		log.Printf("accept: %v", err)
 		return
 	}
 	ctx := r.Context()
-	c := &Client{send: make(chan []byte, clientSendSize)}
+	c := &Client{PlayerID: playerID, send: make(chan []byte, clientSendSize)}
 
 	// Writer: forward messages until the game thread closes the channel or the socket fails.
 	go func() {

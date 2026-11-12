@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import MapCanvas from './MapCanvas.vue'
-import { connect, type Dir, type WorldState } from './net'
+import { connect, newWorld, type Dir } from './net'
+import { playerId } from './player'
 
-const state = ref<WorldState | null>(null)
+const world = reactive(newWorld())
 const connected = ref(false)
-const game = connect(
-  (s) => (state.value = s),
-  (c) => (connected.value = c),
-)
+const game = connect(playerId(), world, (c) => (connected.value = c))
+const me = computed(() => world.players.get(world.you))
 
 // Matched by physical key position (e.code), so WASD works on any keyboard layout.
 const keys: Record<string, Dir> = {
@@ -29,11 +28,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <main>
-    <MapCanvas v-if="state" :state="state" @move="game.move" />
+    <MapCanvas v-if="world.ready" :world="world" @move="game.move" />
     <p v-else>Connecting…</p>
     <p class="status">
       {{ connected ? 'Connected' : 'Disconnected, retrying…' }}
-      <span v-if="state">· room ({{ state.x }}, {{ state.y }})</span>
+      <span v-if="me">· room ({{ me.x }}, {{ me.y }}) · {{ world.players.size }} online</span>
     </p>
   </main>
 </template>

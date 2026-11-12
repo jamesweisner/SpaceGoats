@@ -4,6 +4,8 @@
 
 Player commands arrive via websocket and are sent to the event queue as they come in. Timers that go off also push to the event queue. A single game thread per world processes these queued events. This game thread keep an outbox for messages to clients and sends them once a persistence layer batch is cut.
 
+A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and newly cleared rooms). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
+
 ## Persistence Layer
 
 Game state gets saved to a SQLite database (one per world) in WAL mode and synchronous=NORMAL. This occurs on the game thread. It gets updated with dirty state deltas. The client will reload if they get desynced, including if the server experiences a power loss and therefore rolls back some recent commits. The persistence layer will cut batches when any one of the following criteria are met:
@@ -41,6 +43,8 @@ Mobs ("mobile entities") in this game are passive, not active. They only passive
 ## Rooms
 
 The game world consists of MUD-style "rooms" on a grid. Each game world is roughly circular on a simple Euclidean grid. So you can move n/s/e/w from and room to its adjacent room, up to the world boundary defined by a geometric radius from the center room. The world is procedurally generated from a set of rules and an initial seed. Rooms have properties like these:
+
+- `isClear`: set once any player has entered the room. Stored as `rooms.is_clear` in SQLite.
 
 - A picture and text description based on properties otherwise invisible to the player.
 - Presence of any enemies i.e. alien plants (no enemy animals, this game is vegan)

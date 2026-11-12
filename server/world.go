@@ -7,18 +7,24 @@ import (
 )
 
 const (
-	worldRadius    = 5
-	playerID       = 1 // Hard-coded until login exists.
+	worldRadius    = 25 // 51x51 rooms across.
 	batchMaxEvents = 256
 	batchMaxAge    = 100 * time.Millisecond
 	eventQueueSize = 1024
-	clientSendSize = 16
+	clientSendSize = 64
 )
 
-// Client is one websocket connection. The game thread sends to it without
-// blocking; a writer goroutine forwards messages to the socket.
+type Pos struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// Client is one websocket connection. A player can have several (e.g. two
+// tabs). The game thread sends to it without blocking; a writer goroutine
+// forwards messages to the socket.
 type Client struct {
-	send chan []byte
+	PlayerID string
+	send     chan []byte
 }
 
 type EventKind int
@@ -35,11 +41,21 @@ type Event struct {
 	Dir    string // For EventMove: "n", "s", "e" or "w".
 }
 
-type stateMsg struct {
-	Type   string `json:"type"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
-	Radius int    `json:"radius"`
+// snapshotMsg is the full state a client needs, sent when it connects.
+type snapshotMsg struct {
+	Type    string         `json:"type"`
+	You     string         `json:"you"`
+	Radius  int            `json:"radius"`
+	Players map[string]Pos `json:"players"` // Online players only.
+	Cleared []Pos          `json:"cleared"`
+}
+
+// updateMsg is what changed in one batch, sent to clients that already have a snapshot.
+type updateMsg struct {
+	Type    string         `json:"type"`
+	Players map[string]Pos `json:"players,omitempty"` // Players who moved or came online.
+	Gone    []string       `json:"gone,omitempty"`    // Players who went offline.
+	Cleared []Pos          `json:"cleared,omitempty"` // Rooms newly cleared.
 }
 
 // World owns all game state. Only the goroutine running Run touches it;
@@ -48,29 +64,42 @@ type World struct {
 	events chan Event
 	store  *Store
 
-	x, y    int
-	dirty   bool
+	players map[string]Pos // Every player who has ever joined, online or not.
+	cleared map[Pos]bool   // Rooms where isClear is set.
 	clients map[*Client]bool
-	notify  map[*Client]bool // Outbox: clients to send the current state to after the next commit.
+	online  map[string]int // Connected clients per player.
+
+	// Changes made by the current batch.
+	dirtyPlayers map[string]bool  // To save.
+	changed      map[string]bool  // To broadcast: moved, came online or went offline.
+	newlyCleared []Pos            // To save and broadcast.
+	joined       map[*Client]bool // To send a snapshot.
 
 	maxEvents int
 	maxAge    time.Duration
 }
 
 func NewWorld(store *Store) (*World, error) {
-	x, y, err := store.LoadAvatar(playerID)
+	players, err := store.LoadPlayers()
+	if err != nil {
+		return nil, err
+	}
+	cleared, err := store.LoadClearedRooms()
 	if err != nil {
 		return nil, err
 	}
 	return &World{
-		events:    make(chan Event, eventQueueSize),
-		store:     store,
-		x:         x,
-		y:         y,
-		clients:   map[*Client]bool{},
-		notify:    map[*Client]bool{},
-		maxEvents: batchMaxEvents,
-		maxAge:    batchMaxAge,
+		events:       make(chan Event, eventQueueSize),
+		store:        store,
+		players:      players,
+		cleared:      cleared,
+		clients:      map[*Client]bool{},
+		online:       map[string]int{},
+		dirtyPlayers: map[string]bool{},
+		changed:      map[string]bool{},
+		joined:       map[*Client]bool{},
+		maxEvents:    batchMaxEvents,
+		maxAge:       batchMaxAge,
 	}, nil
 }
 
@@ -105,66 +134,124 @@ func (w *World) runBatch() int {
 func (w *World) apply(ev Event) {
 	switch ev.Kind {
 	case EventJoin:
-		w.clients[ev.Client] = true
-		w.notify[ev.Client] = true
+		c := ev.Client
+		w.clients[c] = true
+		w.joined[c] = true
+		if _, ok := w.players[c.PlayerID]; !ok {
+			// New players start in the center room.
+			w.players[c.PlayerID] = Pos{}
+			w.dirtyPlayers[c.PlayerID] = true
+			w.clear(Pos{})
+		}
+		w.online[c.PlayerID]++
+		w.changed[c.PlayerID] = true
 	case EventLeave:
 		w.drop(ev.Client)
 	case EventMove:
-		if w.move(ev.Dir) {
-			w.dirty = true
-		} else {
-			// Tell the sender the move was rejected by resending the unchanged state.
-			w.notify[ev.Client] = true
+		if w.clients[ev.Client] {
+			w.move(ev.Client.PlayerID, ev.Dir)
 		}
 	}
 }
 
-// move moves the avatar one room. North is -y, matching screen coordinates.
-func (w *World) move(dir string) bool {
-	x, y := w.x, w.y
+// move moves a player one room and clears the room they enter.
+// North is -y, matching screen coordinates.
+func (w *World) move(id, dir string) bool {
+	p := w.players[id]
 	switch dir {
 	case "n":
-		y--
+		p.Y--
 	case "s":
-		y++
+		p.Y++
 	case "e":
-		x++
+		p.X++
 	case "w":
-		x--
+		p.X--
 	default:
 		return false
 	}
-	if x*x+y*y > worldRadius*worldRadius {
+	if p.X*p.X+p.Y*p.Y > worldRadius*worldRadius {
 		return false
 	}
-	w.x, w.y = x, y
+	w.players[id] = p
+	w.dirtyPlayers[id] = true
+	w.changed[id] = true
+	w.clear(p)
 	return true
 }
 
+func (w *World) clear(p Pos) {
+	if !w.cleared[p] {
+		w.cleared[p] = true
+		w.newlyCleared = append(w.newlyCleared, p)
+	}
+}
+
 func (w *World) commit() {
-	if w.dirty {
-		if err := w.store.SaveAvatar(playerID, w.x, w.y); err != nil {
+	if len(w.dirtyPlayers) > 0 || len(w.newlyCleared) > 0 {
+		save := map[string]Pos{}
+		for id := range w.dirtyPlayers {
+			save[id] = w.players[id]
+		}
+		if err := w.store.Save(save, w.newlyCleared); err != nil {
 			// Memory and disk would disagree. Exit and let a restart reload from disk.
 			log.Fatalf("save failed: %v", err)
 		}
-		w.dirty = false
-		for c := range w.clients {
-			w.notify[c] = true
+	}
+
+	// Build the outbox, then reset the batch before sending: a slow client
+	// dropped while sending is a change that belongs to the next batch.
+	var update []byte
+	if len(w.changed) > 0 || len(w.newlyCleared) > 0 {
+		msg := updateMsg{Type: "update", Players: map[string]Pos{}, Cleared: w.newlyCleared}
+		for id := range w.changed {
+			if w.online[id] > 0 {
+				msg.Players[id] = w.players[id]
+			} else {
+				msg.Gone = append(msg.Gone, id)
+			}
+		}
+		update = mustMarshal(msg)
+	}
+	joined := w.joined
+
+	clear(w.dirtyPlayers)
+	clear(w.changed)
+	w.newlyCleared = nil
+	w.joined = map[*Client]bool{}
+
+	for c := range w.clients {
+		if joined[c] {
+			w.sendTo(c, w.snapshot(c))
+		} else if update != nil {
+			w.sendTo(c, update)
 		}
 	}
-	if len(w.notify) == 0 {
-		return
+}
+
+func (w *World) snapshot(c *Client) []byte {
+	msg := snapshotMsg{
+		Type:    "snapshot",
+		You:     c.PlayerID,
+		Radius:  worldRadius,
+		Players: map[string]Pos{},
+		Cleared: make([]Pos, 0, len(w.cleared)),
 	}
-	msg, err := json.Marshal(stateMsg{Type: "state", X: w.x, Y: w.y, Radius: worldRadius})
+	for id := range w.online {
+		msg.Players[id] = w.players[id]
+	}
+	for p := range w.cleared {
+		msg.Cleared = append(msg.Cleared, p)
+	}
+	return mustMarshal(msg)
+}
+
+func mustMarshal(v any) []byte {
+	b, err := json.Marshal(v)
 	if err != nil {
-		log.Fatalf("marshal state: %v", err)
+		log.Fatalf("marshal: %v", err)
 	}
-	for c := range w.notify {
-		if w.clients[c] {
-			w.sendTo(c, msg)
-		}
-	}
-	clear(w.notify)
+	return b
 }
 
 // sendTo never blocks the game thread. A client too slow to keep up is
@@ -178,9 +265,15 @@ func (w *World) sendTo(c *Client, msg []byte) {
 }
 
 func (w *World) drop(c *Client) {
-	if w.clients[c] {
-		delete(w.clients, c)
-		close(c.send)
+	delete(w.joined, c)
+	if !w.clients[c] {
+		return
 	}
-	delete(w.notify, c)
+	delete(w.clients, c)
+	close(c.send)
+	w.online[c.PlayerID]--
+	if w.online[c.PlayerID] == 0 {
+		delete(w.online, c.PlayerID)
+		w.changed[c.PlayerID] = true
+	}
 }
