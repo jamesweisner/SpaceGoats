@@ -8,6 +8,8 @@ export interface GestureHandlers {
   pinchStart(): void
   // Current finger spread relative to when the pinch started: above 1 means fingers moved apart.
   pinch(scale: number): void
+  // The map was dragged by this many CSS pixels since the last call.
+  pan(dx: number, dy: number): void
 }
 
 function direction(dx: number, dy: number): Dir {
@@ -19,10 +21,12 @@ function direction(dx: number, dy: number): Dir {
 // - Flick: a quick one-finger swipe released within REPEAT_MS moves one room.
 // - Drag: a finger held away from where it started moves 4 rooms per second
 //   toward wherever it currently points, until it lifts.
-// - Pinch: two fingers zoom. A second finger cancels any swipe in progress, and
-//   no new swipe starts until every finger has lifted.
+// - Pinch: two fingers zoom, and dragging them pans. A second finger cancels any
+//   swipe in progress, and no new swipe starts until every finger has lifted.
+// - Mouse: a left-button drag pans.
 export function createGestures(h: GestureHandlers) {
   const touches = new Map<number, { x: number; y: number }>()
+  let mouse: { id: number; x: number; y: number } | null = null
 
   let swiping = false
   let startX = 0
@@ -33,6 +37,8 @@ export function createGestures(h: GestureHandlers) {
   let timer: number | undefined
 
   let pinchDistance = 0 // Finger spread when the pinch started; 0 when not pinching.
+  let midX = 0 // Point between the two fingers at the last move, for panning.
+  let midY = 0
 
   const farEnough = () => Math.hypot(dx, dy) >= MIN_DISTANCE
 
@@ -53,9 +59,19 @@ export function createGestures(h: GestureHandlers) {
     return Math.hypot(a.x - b.x, a.y - b.y) || 1
   }
 
+  function midpoint() {
+    const [a, b] = touches.values()
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  }
+
   return {
     down(e: PointerEvent) {
-      if (e.pointerType !== 'touch') return
+      if (e.pointerType !== 'touch') {
+        if (e.button !== 0) return
+        ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+        mouse = { id: e.pointerId, x: e.clientX, y: e.clientY }
+        return
+      }
       ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (touches.size === 1) {
@@ -68,10 +84,17 @@ export function createGestures(h: GestureHandlers) {
       } else if (touches.size === 2) {
         stopSwipe()
         pinchDistance = spread()
+        ;({ x: midX, y: midY } = midpoint())
         h.pinchStart()
       }
     },
     move(e: PointerEvent) {
+      if (mouse?.id === e.pointerId) {
+        h.pan(e.clientX - mouse.x, e.clientY - mouse.y)
+        mouse.x = e.clientX
+        mouse.y = e.clientY
+        return
+      }
       const t = touches.get(e.pointerId)
       if (!t) return
       t.x = e.clientX
@@ -81,9 +104,13 @@ export function createGestures(h: GestureHandlers) {
         dy = t.y - startY
       } else if (pinchDistance > 0 && touches.size === 2) {
         h.pinch(spread() / pinchDistance)
+        const mid = midpoint()
+        h.pan(mid.x - midX, mid.y - midY)
+        ;({ x: midX, y: midY } = mid)
       }
     },
     up(e: PointerEvent) {
+      if (mouse?.id === e.pointerId) mouse = null
       if (!touches.delete(e.pointerId)) return
       if (swiping) {
         stopSwipe()
@@ -92,6 +119,7 @@ export function createGestures(h: GestureHandlers) {
       if (touches.size < 2) pinchDistance = 0
     },
     cancel(e: PointerEvent) {
+      if (mouse?.id === e.pointerId) mouse = null
       if (!touches.delete(e.pointerId)) return
       stopSwipe()
       if (touches.size < 2) pinchDistance = 0
@@ -99,6 +127,7 @@ export function createGestures(h: GestureHandlers) {
     stop() {
       stopSwipe()
       touches.clear()
+      mouse = null
       pinchDistance = 0
     },
   }

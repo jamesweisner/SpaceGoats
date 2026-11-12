@@ -47,4 +47,21 @@ main {
   text-align: center;
   color: #888;
 }
+/* On desktop the map grows to fill the whole window, leaving room for the status line. */
+@media (pointer: fine) {
+  main {
+    max-width: none;
+    height: 100vh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  main > :first-child {
+    flex: 1;
+    min-height: 0;
+  }
+  .status {
+    margin: 8px 0 0;
+  }
+}
 </style>

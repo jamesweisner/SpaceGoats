@@ -56,8 +56,11 @@ function texture(terrain: Terrain, stroke: string): string {
   }
 }
 
-// A small pickaxe in the top-right corner, outlined so white shows up on ice.
-function pickaxe(color: string): string {
+// A small pickaxe in the top-right corner, outlined so it shows up on ice.
+// Only Epic and Legendary ore is marked, so the notable rooms stand out.
+function pickaxe(rarity: Rarity): string {
+  if (rarity === 'Common' || rarity === 'Rare') return ''
+  const color = RARITY_COLORS[rarity]
   const shape = 'M5 1 Q14 2 15 11 M10 6 L2 14'
   return `<g transform="translate(44 3) scale(1.1)" fill="none" stroke-linecap="round">
     <path d="${shape}" stroke="#222" stroke-width="4"/>
@@ -79,7 +82,7 @@ function svg(terrain: Terrain, shade: number, rarity: Rarity): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
     <rect width="64" height="64" fill="${hsl(base)}"/>
     ${texture(terrain, hsl(base, 12))}
-    ${pickaxe(RARITY_COLORS[rarity])}
+    ${pickaxe(rarity)}
   </svg>`
 }
 
