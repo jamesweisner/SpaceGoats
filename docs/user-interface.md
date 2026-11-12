@@ -19,7 +19,7 @@ The player can remove these bookmarks to friend's worlds and re-add them using a
 
 ### Map View
 
-The top half of the Game Page is the Map View which is a 2D grid of rooms. Rooms are depicted as a square image representing the contents and status of the room. The player can move N/S/E/W and the focus tracks with the avatar at the center. The avatar is indicated by a dot with box corner reticles around it in a bright color like orange. The player can pan to see other parts of the map and later return focus to their avatar. Only rooms that have been previously entered/discovered are shown in detail, the rest are depicted as empty dotted-outline boxes indicating they have not yet been explored.
+The top half of the Game Page is the Map View which is a 2D grid of rooms. Rooms are depicted as a square image representing the contents and status of the room. The player can move N/S/E/W and the focus tracks with the avatar at the center. The avatar is indicated by a dot with box corner reticles around it in a bright color like orange. A small grey legend in the upper left corner reads "Use WASD to move", or "Swipe to move" on touch devices. See [Map Movement](gameplay.md#map-movement) for keyboard and touch controls. The player can pan to see other parts of the map and later return focus to their avatar. Only rooms that have been previously entered/discovered are shown in detail, the rest are depicted as empty dotted-outline boxes indicating they have not yet been explored.
 
 When the player attempts to move into a room with enemies, the Battle View appears. Fighting only happens if they choose violence. Otherwise they can close the Battle View and return to the Room View. If the battle is fought and won, the player finally moves into the desired room.
 

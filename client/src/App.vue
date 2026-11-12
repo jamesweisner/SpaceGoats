@@ -29,14 +29,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <main>
-    <MapCanvas v-if="state" :state="state" />
+    <MapCanvas v-if="state" :state="state" @move="game.move" />
     <p v-else>Connecting…</p>
-    <div class="controls">
-      <button @click="game.move('n')">N</button>
-      <button @click="game.move('w')">W</button>
-      <button @click="game.move('e')">E</button>
-      <button @click="game.move('s')">S</button>
-    </div>
     <p class="status">
       {{ connected ? 'Connected' : 'Disconnected, retrying…' }}
       <span v-if="state">· room ({{ state.x }}, {{ state.y }})</span>
@@ -50,22 +44,6 @@ main {
   margin: 0 auto;
   padding: 16px;
 }
-.controls {
-  display: grid;
-  grid-template-columns: repeat(3, 56px);
-  grid-template-areas: '. n .' 'w . e' '. s .';
-  gap: 4px;
-  justify-content: center;
-  margin-top: 12px;
-}
-.controls button {
-  height: 44px;
-  font-size: 16px;
-}
-.controls button:nth-child(1) { grid-area: n; }
-.controls button:nth-child(2) { grid-area: w; }
-.controls button:nth-child(3) { grid-area: e; }
-.controls button:nth-child(4) { grid-area: s; }
 .status {
   text-align: center;
   color: #888;

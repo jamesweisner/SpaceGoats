@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import type { WorldState } from './net'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import type { Dir, WorldState } from './net'
+import { createSwipe } from './swipe'
 
 const props = defineProps<{ state: WorldState }>()
+const emit = defineEmits<{ move: [dir: Dir] }>()
 const canvas = ref<HTMLCanvasElement>()
+const swipe = createSwipe((dir) => emit('move', dir))
+onUnmounted(swipe.stop)
 
 const VIEW = 11 // Rooms across; the avatar is always in the middle one.
 const CELL = 40 // CSS pixels per room.
@@ -59,13 +63,53 @@ watch(() => props.state, draw)
 </script>
 
 <template>
-  <canvas ref="canvas" :style="{ width: '100%', maxWidth: SIZE + 'px', aspectRatio: '1' }" />
+  <div
+    class="map"
+    :style="{ maxWidth: SIZE + 'px' }"
+    @pointerdown="swipe.down"
+    @pointermove="swipe.move"
+    @pointerup="swipe.up"
+    @pointercancel="swipe.cancel"
+  >
+    <canvas ref="canvas" />
+    <span class="legend keyboard">Use WASD to move</span>
+    <span class="legend touch">Swipe to move</span>
+  </div>
 </template>
 
 <style scoped>
+.map {
+  position: relative;
+  margin: 0 auto;
+  touch-action: none; /* Gestures move the avatar instead of scrolling or zooming the page. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 canvas {
   display: block;
-  margin: 0 auto;
+  width: 100%;
+  aspect-ratio: 1;
   background: #1a1a1a;
+}
+.legend {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 12px;
+  color: #888;
+  pointer-events: none;
+}
+/* Show the touch legend when the main input is a finger rather than a mouse. */
+.touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .keyboard {
+    display: none;
+  }
+  .touch {
+    display: inline;
+  }
 }
 </style>

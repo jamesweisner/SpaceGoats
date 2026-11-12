@@ -22,14 +22,19 @@ AGENT NOTE: How the player interacts with the world map.
 
 The player moves their avatar one room at a time: north, south, east or west.
 
-| Direction | Keyboard   | Touch / mouse  |
-|-----------|------------|----------------|
-| North     | W or ↑     | N button       |
-| West      | A or ←     | W button       |
-| South     | S or ↓     | S button       |
-| East      | D or →     | E button       |
+| Direction | Keyboard   |
+|-----------|------------|
+| North     | W or ↑     |
+| West      | A or ←     |
+| South     | S or ↓     |
+| East      | D or →     |
 
 WASD keys are matched by physical position, so they work on non-QWERTY keyboard layouts too (for example ZQSD on AZERTY). Keys pressed with Ctrl, Alt or Cmd are ignored so browser shortcuts keep working.
+
+On touch screens, gestures on the Map View move the avatar in the cardinal direction closest to the gesture:
+
+- **Flick:** a quick swipe moves one room.
+- **Drag:** holding a finger away from where it touched down moves 4 rooms per second, until the finger lifts. Sliding the finger around changes direction mid-drag.
 
 A move past the world boundary is rejected and the avatar stays put.
 
