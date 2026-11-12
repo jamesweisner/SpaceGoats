@@ -20,6 +20,11 @@ Worlds with no connected players leave memory after a grace period of 5 minutes.
 
 There's a generative algorithm to create all rooms when the player first enters the world.
 
+Generation starts by picking a random seed. Every room is generated from that seed, then the seed and all rooms are saved to the world's database; rooms are not regenerated on later loads. See [ADR-0004](adr/0004-seeded-world-generation-and-procedural-room-images.md).
+
+- **Temperature** (°F, whole numbers from 0 to 100) follows a base curve by distance from the center: 65°F at the center, about 20°F at the radial midpoint, and about 90°F at the rim. Smooth noise is added on top so terrain forms regions rather than speckles. The noise grows from nothing at the center to ±15°F at the rim, which keeps the center moderate (60–70°F).
+- **Ore abundance** (0 to 1, unspecified units) is `u²` for a uniform random `u`. This skews low: the mean is 1/3, and rarity tiers come out at about 50% Common, 21% Rare, 16% Epic and 13% Legendary.
+
 Most of these are simple numerical values often representing count or quality. For example, if road = 0 that means it's not connected to the road network. 1 means primative roads, 2 means paved, etc. Iron = 0 means no iron ore, 1 means one unit remaining in the ground, 100 means 100 units remaining.
 
 ## Permits
@@ -45,6 +50,10 @@ Mobs ("mobile entities") in this game are passive, not active. They only passive
 The game world consists of MUD-style "rooms" on a grid. Each game world is roughly circular on a simple Euclidean grid. So you can move n/s/e/w from and room to its adjacent room, up to the world boundary defined by a geometric radius from the center room. The world is procedurally generated from a set of rules and an initial seed. Rooms have properties like these:
 
 - `isClear`: set once any player has entered the room. Stored as `rooms.is_clear` in SQLite.
+- `temperature`: °F from 0 to 100. Determines terrain: below 32°F is ice, 32–80°F is grass, above 80°F is desert.
+- `ore`: ore abundance from 0 to 1.
+
+A room's `temperature` and `ore` are only sent to clients once the room is cleared.
 
 - A picture and text description based on properties otherwise invisible to the player.
 - Presence of any enemies i.e. alien plants (no enemy animals, this game is vegan)

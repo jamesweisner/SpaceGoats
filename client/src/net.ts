@@ -5,18 +5,24 @@ export interface Pos {
   y: number
 }
 
+// What the server reveals about a cleared room.
+export interface RoomInfo {
+  temperature: number // °F, 0 to 100.
+  ore: number // Ore abundance, 0 to 1.
+}
+
 export interface World {
   ready: boolean // False until the first snapshot arrives.
   you: string
   radius: number
   players: Map<string, Pos> // Online players, including you.
-  cleared: Set<string> // Room keys from roomKey().
+  rooms: Map<string, RoomInfo> // Cleared rooms only, keyed by roomKey().
 }
 
 export const roomKey = (x: number, y: number) => `${x},${y}`
 
 export function newWorld(): World {
-  return { ready: false, you: '', radius: 0, players: new Map(), cleared: new Set() }
+  return { ready: false, you: '', radius: 0, players: new Map(), rooms: new Map() }
 }
 
 // connect opens the game websocket and reconnects whenever it drops.
@@ -49,12 +55,12 @@ function apply(world: World, msg: any) {
     world.you = msg.you
     world.radius = msg.radius
     world.players.clear()
-    world.cleared.clear()
+    world.rooms.clear()
     world.ready = true
   } else if (msg.type !== 'update') {
     return
   }
   for (const [id, pos] of Object.entries(msg.players ?? {})) world.players.set(id, pos as Pos)
   for (const id of msg.gone ?? []) world.players.delete(id)
-  for (const p of msg.cleared ?? []) world.cleared.add(roomKey(p.x, p.y))
+  for (const r of msg.rooms ?? []) world.rooms.set(roomKey(r.x, r.y), { temperature: r.temperature, ore: r.ore })
 }

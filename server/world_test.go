@@ -55,7 +55,7 @@ func recv(t *testing.T, c *Client, v any) {
 func TestMoveClearsRooms(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
 	join(t, w, newClient("a"))
-	if !w.cleared[Pos{0, 0}] {
+	if !w.rooms[Pos{0, 0}].IsClear {
 		t.Fatal("start room not cleared")
 	}
 	w.move("a", "n")
@@ -63,10 +63,10 @@ func TestMoveClearsRooms(t *testing.T) {
 	if got := w.players["a"]; got != (Pos{1, -1}) {
 		t.Fatalf("at %v, want {1 -1}", got)
 	}
-	if !w.cleared[Pos{0, -1}] || !w.cleared[Pos{1, -1}] {
+	if !w.rooms[Pos{0, -1}].IsClear || !w.rooms[Pos{1, -1}].IsClear {
 		t.Fatal("entered rooms not cleared")
 	}
-	if w.cleared[Pos{1, 0}] {
+	if w.rooms[Pos{1, 0}].IsClear {
 		t.Fatal("unvisited room cleared")
 	}
 	if w.move("a", "up") {
@@ -151,13 +151,13 @@ func TestMultiplayerUpdates(t *testing.T) {
 		t.Fatalf("b's snapshot %+v, want you=b and 2 players", snap)
 	}
 
-	// A moving: both hear about the move and the newly cleared room.
+	// A moving: both hear about the move and the newly cleared room, with its properties.
 	w.events <- Event{Kind: EventMove, Client: a, Dir: "s"}
 	w.runBatch()
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
 		recv(t, c, &up)
-		if up.Players["a"] != (Pos{0, 1}) || len(up.Cleared) != 1 || up.Cleared[0] != (Pos{0, 1}) {
+		if up.Players["a"] != (Pos{0, 1}) || len(up.Rooms) != 1 || up.Rooms[0] != w.roomMsg(Pos{0, 1}) {
 			t.Fatalf("client %s got %+v", c.PlayerID, up)
 		}
 	}
@@ -198,16 +198,34 @@ func TestStatePersistsAcrossRestart(t *testing.T) {
 	w.runBatch()
 	w.store.Close()
 
+	before := w.rooms
+
 	w = newTestWorld(t, path)
 	if got := w.players["a"]; got != (Pos{1, -1}) {
 		t.Fatalf("reloaded at %v, want {1 -1}", got)
 	}
-	for _, p := range []Pos{{0, 0}, {1, 0}, {1, -1}} {
-		if !w.cleared[p] {
-			t.Fatalf("room %v not cleared after reload", p)
+	cleared := 0
+	for p, r := range w.rooms {
+		if *r != *before[p] {
+			t.Fatalf("room %v reloaded as %+v, want %+v", p, *r, *before[p])
+		}
+		if r.IsClear {
+			cleared++
 		}
 	}
-	if len(w.cleared) != 3 {
-		t.Fatalf("%d cleared rooms, want 3", len(w.cleared))
+	if len(w.rooms) != len(before) || cleared != 3 {
+		t.Fatalf("reloaded %d rooms with %d cleared, want %d and 3", len(w.rooms), cleared, len(before))
+	}
+}
+
+func TestSnapshotHidesUnexploredRooms(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	c := newClient("a")
+	w.events <- Event{Kind: EventJoin, Client: c}
+	w.runBatch()
+	var s snapshotMsg
+	recv(t, c, &s)
+	if len(s.Rooms) != 1 || s.Rooms[0] != w.roomMsg(Pos{0, 0}) {
+		t.Fatalf("snapshot rooms %+v, want only the start room", s.Rooms)
 	}
 }

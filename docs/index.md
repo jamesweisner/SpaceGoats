@@ -63,6 +63,7 @@ See `user-interface.md` for more details on these components.
 	- Permits View
 	- Tech View
 	- Chat View
+- Rarity Colors
 
 ## Engine Architecture
 

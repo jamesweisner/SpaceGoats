@@ -19,7 +19,7 @@ The player can remove these bookmarks to friend's worlds and re-add them using a
 
 ### Map View
 
-The top half of the Game Page is the Map View which is a 2D grid of rooms. Rooms are depicted as a square image representing the contents and status of the room. The player can move N/S/E/W and the focus tracks with the avatar at the center, and can zoom between 5×5 rooms and the whole map. The avatar is indicated by a dot with box corner reticles around it in a bright color like orange. Other online players appear as light dots. Cleared rooms are filled a grassy green. A small grey legend in the upper left corner reads "Use WASD to move", or "Swipe to move" on touch devices. See [Map Movement](gameplay.md#map-movement) for keyboard and touch controls. The player can pan to see other parts of the map and later return focus to their avatar. Only rooms that have been previously entered/discovered are shown in detail, the rest are depicted as empty dotted-outline boxes indicating they have not yet been explored.
+The top half of the Game Page is the Map View which is a 2D grid of rooms. Rooms are depicted as a square image representing the contents and status of the room. The player can move N/S/E/W and the focus tracks with the avatar at the center, and can zoom between 5×5 rooms and the whole map. The avatar is indicated by a dot with box corner reticles around it in a bright color like orange. Other online players appear as light dots. Cleared rooms show a generated top-down terrain image: pale blue ice with cracks, green grass with tufts, or tan desert with wind ripples, shaded by temperature within each terrain. A small pickaxe in the image's top-right corner is colored by the room's ore abundance using the [rarity colors](#rarity-colors). A small grey legend in the upper left corner reads "Use WASD to move", or "Swipe to move" on touch devices. See [Map Movement](gameplay.md#map-movement) for keyboard and touch controls. The player can pan to see other parts of the map and later return focus to their avatar. Only rooms that have been previously entered/discovered are shown in detail, the rest are depicted as empty dotted-outline boxes indicating they have not yet been explored.
 
 When the player attempts to move into a room with enemies, the Battle View appears. Fighting only happens if they choose violence. Otherwise they can close the Battle View and return to the Room View. If the battle is fought and won, the player finally moves into the desired room.
 
@@ -54,3 +54,14 @@ AGENT NOTE: Coming soon.
 ### Chat View
 
 AGENT NOTE: Coming soon.
+
+## Rarity Colors
+
+Any value from 0 to 1 that represents quality or abundance maps to one of four evenly spaced rarity tiers. Use these colors wherever rarity is shown (defined in `client/src/rarity.ts`).
+
+| Tier      | Range     | Color     |
+|-----------|-----------|-----------|
+| Common    | 0–0.25    | `#FFFFFF` |
+| Rare      | 0.25–0.5  | `#0070DD` |
+| Epic      | 0.5–0.75  | `#A335EE` |
+| Legendary | 0.75–1    | `#FF8000` |

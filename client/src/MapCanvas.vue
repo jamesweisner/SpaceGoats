@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watchPostEffect } from 'vue'
 import { roomKey, type Dir, type World } from './net'
 import { createGestures } from './gestures'
+import { roomImage } from './roomImage'
 
 const props = defineProps<{ world: World }>()
 const emit = defineEmits<{ move: [dir: Dir] }>()
@@ -41,15 +42,19 @@ function onWheel(e: WheelEvent) {
   }
 }
 
-const GRASS = '#6cc04a'
 const UNEXPLORED = '#555'
 const YOU = '#ff8c1a'
 const OTHERS = '#f2f2f2'
 
+// Room images load asynchronously; bumping this redraws once one is ready.
+const imagesLoaded = ref(0)
+const onImageLoad = () => imagesLoaded.value++
+
 function draw() {
   const el = canvas.value
   if (!el) return
-  const { radius, players, cleared, you } = props.world
+  imagesLoaded.value // Read so the map redraws when an image finishes loading.
+  const { radius, players, rooms, you } = props.world
   const me = players.get(you) ?? { x: 0, y: 0 }
 
   const dpr = window.devicePixelRatio || 1
@@ -73,20 +78,21 @@ function draw() {
     top: (y - camY + half) * cell,
   })
 
-  // Rooms: green when cleared, dotted outline when unexplored, nothing outside the world.
+  // Rooms: terrain image when cleared, dotted outline when unexplored, nothing outside the world.
   const gap = Math.max(1, cell * 0.06)
   const inset = cell * 0.12
   ctx.lineWidth = 1
   ctx.strokeStyle = UNEXPLORED
-  ctx.fillStyle = GRASS
   ctx.setLineDash([Math.max(1, cell / 14), Math.max(1, cell / 14)])
   for (let row = 0; row < n; row++) {
     for (let col = 0; col < n; col++) {
       const x = camX + col - half
       const y = camY + row - half
       if (x * x + y * y > radius * radius) continue
-      if (cleared.has(roomKey(x, y))) {
-        ctx.fillRect(col * cell + gap, row * cell + gap, cell - 2 * gap, cell - 2 * gap)
+      const room = rooms.get(roomKey(x, y))
+      if (room) {
+        const img = roomImage(room, onImageLoad)
+        if (img) ctx.drawImage(img, col * cell + gap, row * cell + gap, cell - 2 * gap, cell - 2 * gap)
       } else {
         ctx.strokeRect(col * cell + inset, row * cell + inset, cell - 2 * inset, cell - 2 * inset)
       }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"math/rand/v2"
 	"time"
 )
 
@@ -41,13 +42,21 @@ type Event struct {
 	Dir    string // For EventMove: "n", "s", "e" or "w".
 }
 
+// roomMsg is what players may see of a room. Only cleared rooms are sent.
+type roomMsg struct {
+	X           int     `json:"x"`
+	Y           int     `json:"y"`
+	Temperature int     `json:"temperature"`
+	Ore         float64 `json:"ore"`
+}
+
 // snapshotMsg is the full state a client needs, sent when it connects.
 type snapshotMsg struct {
 	Type    string         `json:"type"`
 	You     string         `json:"you"`
 	Radius  int            `json:"radius"`
 	Players map[string]Pos `json:"players"` // Online players only.
-	Cleared []Pos          `json:"cleared"`
+	Rooms   []roomMsg      `json:"rooms"`   // Cleared rooms only.
 }
 
 // updateMsg is what changed in one batch, sent to clients that already have a snapshot.
@@ -55,7 +64,7 @@ type updateMsg struct {
 	Type    string         `json:"type"`
 	Players map[string]Pos `json:"players,omitempty"` // Players who moved or came online.
 	Gone    []string       `json:"gone,omitempty"`    // Players who went offline.
-	Cleared []Pos          `json:"cleared,omitempty"` // Rooms newly cleared.
+	Rooms   []roomMsg      `json:"rooms,omitempty"`   // Rooms newly cleared.
 }
 
 // World owns all game state. Only the goroutine running Run touches it;
@@ -65,7 +74,7 @@ type World struct {
 	store  *Store
 
 	players map[string]Pos // Every player who has ever joined, online or not.
-	cleared map[Pos]bool   // Rooms where isClear is set.
+	rooms   map[Pos]*Room  // Every room in the world.
 	clients map[*Client]bool
 	online  map[string]int // Connected clients per player.
 
@@ -79,12 +88,21 @@ type World struct {
 	maxAge    time.Duration
 }
 
+// NewWorld loads the world from the store, generating it first if the store is empty.
 func NewWorld(store *Store) (*World, error) {
-	players, err := store.LoadPlayers()
+	seed, rooms, ok, err := store.LoadWorld()
 	if err != nil {
 		return nil, err
 	}
-	cleared, err := store.LoadClearedRooms()
+	if !ok {
+		seed = rand.Uint64()
+		rooms = generateRooms(seed)
+		if err := store.CreateWorld(seed, rooms); err != nil {
+			return nil, err
+		}
+		log.Printf("generated a new world from seed %d", seed)
+	}
+	players, err := store.LoadPlayers()
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +110,7 @@ func NewWorld(store *Store) (*World, error) {
 		events:       make(chan Event, eventQueueSize),
 		store:        store,
 		players:      players,
-		cleared:      cleared,
+		rooms:        rooms,
 		clients:      map[*Client]bool{},
 		online:       map[string]int{},
 		dirtyPlayers: map[string]bool{},
@@ -170,8 +188,8 @@ func (w *World) move(id, dir string) bool {
 	default:
 		return false
 	}
-	if p.X*p.X+p.Y*p.Y > worldRadius*worldRadius {
-		return false
+	if w.rooms[p] == nil {
+		return false // Past the world edge.
 	}
 	w.players[id] = p
 	w.dirtyPlayers[id] = true
@@ -181,10 +199,15 @@ func (w *World) move(id, dir string) bool {
 }
 
 func (w *World) clear(p Pos) {
-	if !w.cleared[p] {
-		w.cleared[p] = true
+	if r := w.rooms[p]; !r.IsClear {
+		r.IsClear = true
 		w.newlyCleared = append(w.newlyCleared, p)
 	}
+}
+
+func (w *World) roomMsg(p Pos) roomMsg {
+	r := w.rooms[p]
+	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore}
 }
 
 func (w *World) commit() {
@@ -203,7 +226,10 @@ func (w *World) commit() {
 	// dropped while sending is a change that belongs to the next batch.
 	var update []byte
 	if len(w.changed) > 0 || len(w.newlyCleared) > 0 {
-		msg := updateMsg{Type: "update", Players: map[string]Pos{}, Cleared: w.newlyCleared}
+		msg := updateMsg{Type: "update", Players: map[string]Pos{}}
+		for _, p := range w.newlyCleared {
+			msg.Rooms = append(msg.Rooms, w.roomMsg(p))
+		}
 		for id := range w.changed {
 			if w.online[id] > 0 {
 				msg.Players[id] = w.players[id]
@@ -235,13 +261,15 @@ func (w *World) snapshot(c *Client) []byte {
 		You:     c.PlayerID,
 		Radius:  worldRadius,
 		Players: map[string]Pos{},
-		Cleared: make([]Pos, 0, len(w.cleared)),
+		Rooms:   []roomMsg{},
 	}
 	for id := range w.online {
 		msg.Players[id] = w.players[id]
 	}
-	for p := range w.cleared {
-		msg.Cleared = append(msg.Cleared, p)
+	for p, r := range w.rooms {
+		if r.IsClear {
+			msg.Rooms = append(msg.Rooms, w.roomMsg(p))
+		}
 	}
 	return mustMarshal(msg)
 }

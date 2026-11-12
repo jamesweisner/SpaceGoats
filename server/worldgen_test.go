@@ -1,0 +1,88 @@
+package main
+
+import (
+	"math"
+	"testing"
+)
+
+func TestSameSeedSameWorld(t *testing.T) {
+	a, b := generateRooms(42), generateRooms(42)
+	if len(a) != len(b) {
+		t.Fatalf("%d rooms vs %d", len(a), len(b))
+	}
+	for p, r := range a {
+		if *r != *b[p] {
+			t.Fatalf("room %v differs: %+v vs %+v", p, *r, *b[p])
+		}
+	}
+	c := generateRooms(43)
+	same := 0
+	for p, r := range a {
+		if *r == *c[p] {
+			same++
+		}
+	}
+	if same == len(a) {
+		t.Fatal("different seeds gave identical worlds")
+	}
+}
+
+func TestWorldShape(t *testing.T) {
+	rooms := generateRooms(1)
+	for x := -worldRadius - 1; x <= worldRadius+1; x++ {
+		for y := -worldRadius - 1; y <= worldRadius+1; y++ {
+			if (rooms[Pos{x, y}] != nil) != inWorld(x, y) {
+				t.Fatalf("room %d,%d: exists=%v, in world=%v", x, y, rooms[Pos{x, y}] != nil, inWorld(x, y))
+			}
+		}
+	}
+}
+
+// meanTemperature averages rooms whose distance from the center, as a
+// fraction of the radius, falls in [lo, hi].
+func meanTemperature(rooms map[Pos]*Room, lo, hi float64) float64 {
+	sum, n := 0, 0
+	for p, r := range rooms {
+		d := math.Hypot(float64(p.X), float64(p.Y)) / worldRadius
+		if d >= lo && d <= hi {
+			sum += r.Temperature
+			n++
+		}
+	}
+	return float64(sum) / float64(n)
+}
+
+func TestTemperature(t *testing.T) {
+	for seed := uint64(0); seed < 20; seed++ {
+		rooms := generateRooms(seed)
+		for p, r := range rooms {
+			if r.Temperature < 0 || r.Temperature > 100 {
+				t.Fatalf("seed %d room %v: %d°F out of range", seed, p, r.Temperature)
+			}
+			if math.Hypot(float64(p.X), float64(p.Y)) <= 2 && (r.Temperature < 60 || r.Temperature > 70) {
+				t.Fatalf("seed %d room %v near the center: %d°F, want 60-70", seed, p, r.Temperature)
+			}
+		}
+		if m := meanTemperature(rooms, 0.4, 0.6); m >= 32 {
+			t.Fatalf("seed %d midpoint ring averages %.0f°F, want freezing", seed, m)
+		}
+		if m := meanTemperature(rooms, 0.9, 1); m <= 80 {
+			t.Fatalf("seed %d rim averages %.0f°F, want desert", seed, m)
+		}
+	}
+}
+
+func TestOreAbundance(t *testing.T) {
+	rooms := generateRooms(7)
+	sum := 0.0
+	for p, r := range rooms {
+		if r.Ore < 0 || r.Ore >= 1 {
+			t.Fatalf("room %v ore %f out of range", p, r.Ore)
+		}
+		sum += r.Ore
+	}
+	// u² for uniform u has mean 1/3.
+	if mean := sum / float64(len(rooms)); mean < 0.28 || mean > 0.39 {
+		t.Fatalf("mean ore %.3f, want about 1/3", mean)
+	}
+}
