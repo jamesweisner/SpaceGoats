@@ -13,7 +13,6 @@ const (
 	batchMaxAge    = 100 * time.Millisecond
 	eventQueueSize = 1024
 	clientSendSize = 64
-	buildTime      = 1 * time.Second // Hard-coded for now: every construction job takes this long.
 )
 
 // Network is a kind of infrastructure that rooms build in levels and that
@@ -27,6 +26,13 @@ const (
 
 // networkMax is each network's top level: Maglev Superhighways and high voltage.
 var networkMax = map[Network]int{Roads: 4, Power: 2}
+
+// buildTimes is how long each network's upgrades take: the first entry builds
+// level 1, the second level 2, and so on.
+var buildTimes = map[Network][]time.Duration{
+	Roads: {10 * time.Second, 60 * time.Second, 10 * time.Minute, time.Hour},
+	Power: {10 * time.Second, 5 * time.Minute},
+}
 
 // job identifies a construction job: one network's upgrade in one room.
 type job struct {
@@ -126,9 +132,9 @@ type World struct {
 	dirtyRooms   map[Pos]bool     // To save and broadcast: cleared, or roads or constructions changed.
 	joined       map[*Client]bool // To send a snapshot.
 
-	maxEvents int
-	maxAge    time.Duration
-	buildTime time.Duration
+	maxEvents  int
+	maxAge     time.Duration
+	buildTimes map[Network][]time.Duration
 }
 
 // NewWorld loads the world from the store, generating it first if the store is empty.
@@ -167,7 +173,7 @@ func NewWorld(store *Store) (*World, error) {
 		joined:        map[*Client]bool{},
 		maxEvents:     batchMaxEvents,
 		maxAge:        batchMaxAge,
-		buildTime:     buildTime,
+		buildTimes:    buildTimes,
 	}
 	// Restart the timers of jobs that were under construction. Overdue ones finish right away.
 	for j, c := range constructions {
@@ -285,10 +291,9 @@ func (w *World) upgrade(p Pos, n Network) bool {
 	return true
 }
 
-// buildDuration is how long upgrading a room's network takes.
-// For now every job takes the same time.
+// buildDuration is how long upgrading a room's network to its next level takes.
 func (w *World) buildDuration(p Pos, n Network) time.Duration {
-	return w.buildTime
+	return w.buildTimes[n][*w.rooms[p].level(n)]
 }
 
 // limit is the highest level a room's network may reach. The center room's

@@ -16,19 +16,19 @@ const LINES: Record<Network, {
   names: string[]
   icon: (level: number) => string
   color: (level: number) => string
-  labels: string[] // Upgrade, under construction, nothing adjacent, adjacent rooms behind.
+  labels: string[] // Upgrade, under construction (followed by the ETA), nothing adjacent, adjacent rooms behind.
 }> = {
   roads: {
     names: ROAD_NAMES,
     icon: roadSvg,
     color: roadColor,
-    labels: ['Upgrade', 'Under construction...', 'No adjacent roads', 'Upgrade adjacent roads'],
+    labels: ['Upgrade', 'Building...', 'No adjacent roads', 'Upgrade adjacent roads'],
   },
   power: {
     names: POWER_NAMES,
     icon: powerSvg,
     color: powerColor,
-    labels: ['Upgrade', 'Under construction...', 'No adjacent power', 'Upgrade adjacent power'],
+    labels: ['Upgrade', 'Building...', 'No adjacent power', 'Upgrade adjacent power'],
   },
 }
 
@@ -64,10 +64,22 @@ function progress(n: Network): number {
   return Math.min(1, Math.max(0, (now.value - job.startedAt) / job.duration))
 }
 
+// How long until a network's construction job finishes, like "1h 2m 3s" or "5s".
+function eta(n: Network): string {
+  const job = props.room.constructing[n]
+  if (!job) return ''
+  const s = Math.max(0, Math.ceil((job.startedAt + job.duration - now.value) / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h > 0) return `${h}h ${m}m ${s % 60}s`
+  if (m > 0) return `${m}m ${s % 60}s`
+  return `${s}s`
+}
+
 // What a network's Upgrade button says: why it is disabled, if it is.
 function upgradeLabel(n: Network): string {
   const [upgrade, constructing, none, behind] = LINES[n].labels
-  if (props.room.constructing[n]) return constructing
+  if (props.room.constructing[n]) return `${constructing} ${eta(n)}`
   if (props.limits[n] === 0) return none
   if (props.room[n] >= props.limits[n]) return behind
   return upgrade
@@ -106,8 +118,10 @@ function upgradeLabel(n: Network): string {
             :style="{ width: `${progress(n) * 100}%` }"
             aria-hidden="true"
           />
-          <!-- All labels share one grid cell, so the button is always as wide as its longest label. -->
-          <span v-for="label in LINES[n].labels" :key="label" :class="{ idle: label !== upgradeLabel(n) }">{{ label }}</span>
+          <!-- All labels share one grid cell, so the button is always as wide as its longest label.
+               The hidden ones only set the width; the shown one is drawn on top. -->
+          <span v-for="label in LINES[n].labels" :key="label" class="idle">{{ label }}</span>
+          <span>{{ upgradeLabel(n) }}</span>
         </button>
       </div>
     </div>

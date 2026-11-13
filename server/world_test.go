@@ -234,7 +234,8 @@ func TestSnapshotHidesUnexploredRooms(t *testing.T) {
 
 func TestUpgradeSyncsAllClients(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	w.buildTime = 10 * time.Millisecond
+	fast := []time.Duration{10 * time.Millisecond, 10 * time.Millisecond}
+	w.buildTimes = map[Network][]time.Duration{Roads: fast, Power: fast}
 	a, b := newClient("a"), newClient("b")
 	join(t, w, a)
 	join(t, w, b)
@@ -282,7 +283,6 @@ func TestUpgradeSyncsAllClients(t *testing.T) {
 
 func TestUpgradeRejected(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	w.buildTime = time.Hour
 	join(t, w, newClient("a"))
 	for _, n := range []Network{Roads, Power} {
 		if w.upgrade(Pos{1, 0}, n) {
@@ -304,7 +304,6 @@ func TestUpgradeRejected(t *testing.T) {
 func TestNetworksStayConnected(t *testing.T) {
 	for _, n := range []Network{Roads, Power} {
 		w := newTestWorld(t, tempDB(t))
-		w.buildTime = time.Hour
 		join(t, w, newClient("a"))
 		w.move("a", "e")
 		w.move("a", "e") // Clears (1,0) and (2,0); only the center is on the network.
@@ -335,7 +334,6 @@ func TestNetworksStayConnected(t *testing.T) {
 
 func TestNetworksAreIndependent(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	w.buildTime = time.Hour
 	join(t, w, newClient("a"))
 	w.move("a", "e")
 	w.rooms[Pos{}].Power = 0
@@ -350,7 +348,6 @@ func TestNetworksAreIndependent(t *testing.T) {
 func TestConstructionPersistsAcrossRestart(t *testing.T) {
 	path := tempDB(t)
 	w := newTestWorld(t, path)
-	w.buildTime = time.Hour
 	c := newClient("a")
 	join(t, w, c)
 	w.rooms[Pos{}].Roads = 2
