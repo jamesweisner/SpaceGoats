@@ -233,7 +233,7 @@ func TestSnapshotHidesUnexploredRooms(t *testing.T) {
 
 func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
-	w.buildTime = 50 * time.Millisecond
+	w.buildTime = 10 * time.Millisecond
 	a, b := newClient("a"), newClient("b")
 	join(t, w, a)
 	join(t, w, b)
@@ -243,8 +243,8 @@ func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
 	w.events <- Event{Kind: EventUpgradeRoads, Client: a, Pos: Pos{}}
 	w.runBatch()
 	want := w.roomMsg(Pos{})
-	if !want.Constructing || want.Roads != 0 {
-		t.Fatalf("room %+v, want constructing with no roads yet", want)
+	if !want.Constructing || want.Roads != 1 {
+		t.Fatalf("room %+v, want constructing with the starting roads", want)
 	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
@@ -260,8 +260,8 @@ func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
 	// The timer goes off: everyone sees the finished roads.
 	w.runBatch()
 	want = w.roomMsg(Pos{})
-	if want.Constructing || want.Roads != 1 {
-		t.Fatalf("room %+v, want 1 road level and not constructing", want)
+	if want.Constructing || want.Roads != 2 {
+		t.Fatalf("room %+v, want 2 road levels and not constructing", want)
 	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
@@ -285,6 +285,37 @@ func TestUpgradeRoadsRejected(t *testing.T) {
 	w.rooms[Pos{}].Roads = roadsMax
 	if w.upgradeRoads(Pos{}) {
 		t.Fatal("upgraded roads past the top level")
+	}
+}
+
+func TestRoadsStayConnected(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	w.buildTime = time.Hour
+	c := newClient("a")
+	join(t, w, c)
+	w.move("a", "e")
+	w.move("a", "e") // Clears (1,0) and (2,0); only the center has roads.
+	if w.upgradeRoads(Pos{2, 0}) {
+		t.Fatal("upgraded a room with no adjacent roads")
+	}
+	if !w.upgradeRoads(Pos{1, 0}) {
+		t.Fatal("could not upgrade a room next to the center")
+	}
+	w.finishRoads(Pos{1, 0})
+	if w.upgradeRoads(Pos{1, 0}) {
+		t.Fatal("upgraded roads past the best neighbor's")
+	}
+	if !w.upgradeRoads(Pos{2, 0}) {
+		t.Fatal("could not extend the road network")
+	}
+	w.finishRoads(Pos{2, 0})
+	// The center has no limit, and lets its neighbor follow.
+	if !w.upgradeRoads(Pos{}) {
+		t.Fatal("could not upgrade the center")
+	}
+	w.finishRoads(Pos{})
+	if !w.upgradeRoads(Pos{1, 0}) {
+		t.Fatal("could not upgrade a room next to better roads")
 	}
 }
 

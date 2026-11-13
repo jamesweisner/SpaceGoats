@@ -1,3 +1,4 @@
+import { roomKey, type RoomInfo } from './net'
 import { RARITY_COLORS, TIERS } from './rarity'
 
 // Road quality levels, indexed by a room's `roads` value. Levels 1–4 use the rarity colors in order.
@@ -33,4 +34,27 @@ const GLYPHS: ((c: string) => string)[] = [
 export function roadSvg(roads: number): string {
   const level = Math.min(MAX_ROADS, Math.max(0, roads))
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${GLYPHS[level](roadColor(level))}</svg>`
+}
+
+// Each neighbor's direction and offset. North is -y, matching screen coordinates.
+const NEIGHBORS = [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]] as const
+
+const hasRoads = (rooms: Map<string, RoomInfo>, x: number, y: number) => (rooms.get(roomKey(x, y))?.roads ?? 0) > 0
+
+// roadLinks returns the directions a room's roads lead, such as "ne" or "nesw":
+// every neighbor that also has roads. It is empty for a room without roads.
+export function roadLinks(rooms: Map<string, RoomInfo>, x: number, y: number): string {
+  if (!hasRoads(rooms, x, y)) return ''
+  return NEIGHBORS.filter(([, dx, dy]) => hasRoads(rooms, x + dx, y + dy))
+    .map(([dir]) => dir)
+    .join('')
+}
+
+// roadLimit is the highest level a room's roads may reach. The center room's
+// roads go up to MAX_ROADS; every other room's may not exceed its best
+// neighbor's. So roads never outclass their path back to the center, and
+// there is one network with no islands.
+export function roadLimit(rooms: Map<string, RoomInfo>, x: number, y: number): number {
+  if (x === 0 && y === 0) return MAX_ROADS
+  return Math.max(...NEIGHBORS.map(([, dx, dy]) => rooms.get(roomKey(x + dx, y + dy))?.roads ?? 0))
 }

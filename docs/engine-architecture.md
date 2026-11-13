@@ -54,7 +54,7 @@ The game world consists of MUD-style "rooms" on a grid. Each game world is rough
 - `isClear`: set once any player has entered the room. Stored as `rooms.is_clear` in SQLite.
 - `temperature`: °F from 0 to 100. Determines terrain: below 32°F is ice, 32–80°F is grass, above 80°F is desert.
 - `ore`: ore abundance from 0 to 1.
-- `roads`: quality of all roads in the room, 0 (none) to 4 (Maglev Superhighways). Starts at 0 from the `rooms.roads` column default; world generation doesn't set it.
+- `roads`: quality of all roads in the room, 0 (none) to 4 (Maglev Superhighways). World generation gives the center room 1 and every other room 0.
 
 A room's properties are only sent to clients once the room is cleared.
 
@@ -68,4 +68,4 @@ A room's properties are only sent to clients once the room is cleared.
 
 ## Construction
 
-A player can upgrade a cleared room's roads by one level. This starts a construction job, saved in the `constructions` table with the time it finishes, and sets a timer that queues an event on the game thread when it's due. For now every job takes 5 seconds and a room builds one job at a time. When the server restarts, it restarts the timers of saved jobs; overdue ones finish right away. Clients see a room's `constructing` flag and `roads` in room updates.
+A player can upgrade a cleared room's roads by one level The center room's roads can be upgraded freely; any other room's roads may not exceed the best roads among its four neighbors. So roads never outclass their path back to the center, and the road network stays a single network grown from the center with no islands. This starts a construction job, saved in the `constructions` table with the time it finishes, and sets a timer that queues an event on the game thread when it's due. For now every job takes 1 second and a room builds one job at a time. When the server restarts, it restarts the timers of saved jobs; overdue ones finish right away. Clients see a room's `constructing` flag and `roads` in room updates.

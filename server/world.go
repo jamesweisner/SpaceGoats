@@ -14,7 +14,7 @@ const (
 	eventQueueSize = 1024
 	clientSendSize = 64
 	roadsMax       = 4               // Maglev Superhighways.
-	buildTime      = 5 * time.Second // Hard-coded for now: every construction job takes this long.
+	buildTime      = 1 * time.Second // Hard-coded for now: every construction job takes this long.
 )
 
 type Pos struct {
@@ -238,7 +238,7 @@ func (w *World) clear(p Pos) {
 // when its timer goes off. A room builds one upgrade at a time.
 func (w *World) upgradeRoads(p Pos) bool {
 	r := w.rooms[p]
-	if r == nil || !r.IsClear || r.Roads >= roadsMax {
+	if r == nil || !r.IsClear || r.Roads >= w.roadLimit(p) {
 		return false
 	}
 	if _, busy := w.constructions[p]; busy {
@@ -249,6 +249,23 @@ func (w *World) upgradeRoads(p Pos) bool {
 	w.dirtyRooms[p] = true
 	w.schedule(p, doneAt)
 	return true
+}
+
+// roadLimit is the highest level a room's roads may reach. The center room's
+// roads go up to roadsMax; every other room's may not exceed its best
+// neighbor's. So roads never outclass their path back to the center, and
+// there is one network with no islands.
+func (w *World) roadLimit(p Pos) int {
+	if p == (Pos{}) {
+		return roadsMax
+	}
+	limit := 0
+	for _, n := range []Pos{{p.X, p.Y - 1}, {p.X, p.Y + 1}, {p.X + 1, p.Y}, {p.X - 1, p.Y}} {
+		if r := w.rooms[n]; r != nil {
+			limit = max(limit, r.Roads)
+		}
+	}
+	return limit
 }
 
 // schedule queues an EventBuilt for the room when its job is due.

@@ -11,7 +11,7 @@ type Room struct {
 	Temperature int     // °F, 0 to 100.
 	Ore         float64 // Ore abundance, 0 to 1 in unspecified units.
 	IsClear     bool
-	Roads       int // Road quality, 0 (none) to roadsMax. New rooms get 0 from the database default.
+	Roads       int // Road quality, 0 (none) to roadsMax. Only the center room starts with roads.
 }
 
 const (
@@ -43,6 +43,8 @@ func generateRooms(seed uint64) map[Pos]*Room {
 			}
 		}
 	}
+	// The one road network grows outward from the center room.
+	rooms[Pos{}].Roads = 1
 	return rooms
 }
 

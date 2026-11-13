@@ -27,6 +27,18 @@ func TestSameSeedSameWorld(t *testing.T) {
 	}
 }
 
+func TestOnlyCenterStartsWithRoads(t *testing.T) {
+	for p, r := range generateRooms(1) {
+		want := 0
+		if p == (Pos{}) {
+			want = 1
+		}
+		if r.Roads != want {
+			t.Fatalf("room %v roads %d, want %d", p, r.Roads, want)
+		}
+	}
+}
+
 func TestWorldShape(t *testing.T) {
 	rooms := generateRooms(1)
 	for x := -worldRadius - 1; x <= worldRadius+1; x++ {

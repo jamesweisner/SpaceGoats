@@ -5,8 +5,11 @@ import { RARITY_COLORS, rarityOf } from './rarity'
 import { MAX_ROADS, ROAD_NAMES, roadColor, roadSvg } from './roads'
 import { pickaxeSvg, svgUrl, terrainOf, terrainSvg, terrainColor, type Terrain } from './roomImage'
 
-const props = defineProps<{ room: RoomInfo }>()
+// roadLimit: the highest level this room's roads may reach, from roadLimit().
+const props = defineProps<{ room: RoomInfo; roadLimit: number }>()
 const emit = defineEmits<{ upgradeRoads: [] }>()
+
+const UPGRADE_LABELS = ['Upgrade', 'Under Construction...', 'No adjacent roads', 'Upgrade adjacent roads first']
 
 const TERRAIN_NAMES: Record<Terrain, string> = { ice: 'ice', grass: 'grassland', desert: 'desert' }
 // Ore abundance runs from 0 to 1; shown to players as 0 to 1,000 parts per million.
@@ -15,7 +18,13 @@ const PPM_PER_UNIT = 1000
 const terrain = computed(() => terrainOf(props.room.temperature))
 const oreRarity = computed(() => rarityOf(props.room.ore))
 const ppm = computed(() => Math.round(props.room.ore * PPM_PER_UNIT).toLocaleString())
-const canUpgrade = computed(() => !props.room.constructing && props.room.roads < MAX_ROADS)
+// What the Upgrade button says: why it is disabled, if it is.
+const upgradeLabel = computed(() => {
+  if (props.room.constructing) return 'Under Construction...'
+  if (props.roadLimit === 0) return 'No adjacent roads'
+  if (props.room.roads >= props.roadLimit) return 'Upgrade adjacent roads first'
+  return 'Upgrade'
+})
 </script>
 
 <template>
@@ -35,10 +44,15 @@ const canUpgrade = computed(() => !props.room.constructing && props.room.roads <
       <img :src="svgUrl(roadSvg(room.roads))" alt="" />
       <span  :style="{ color: room.roads > 0 ? roadColor(room.roads) : undefined }">{{ ROAD_NAMES[room.roads] }}</span>
       <span class="spinner" :class="{ idle: !room.constructing }" aria-hidden="true" />
-      <button class="upgrade" :disabled="!canUpgrade" @click="emit('upgradeRoads')">
-        <!-- Both labels share one grid cell, so the button is always as wide as the longer one. -->
-        <span :class="{ idle: room.constructing }">Upgrade</span>
-        <span :class="{ idle: !room.constructing }">Under Construction...</span>
+      <!-- Hidden once fully upgraded. -->
+      <button
+        v-if="room.roads < MAX_ROADS"
+        class="upgrade"
+        :disabled="upgradeLabel !== 'Upgrade'"
+        @click="emit('upgradeRoads')"
+      >
+        <!-- All labels share one grid cell, so the button is always as wide as the longest. -->
+        <span v-for="label in UPGRADE_LABELS" :key="label" :class="{ idle: label !== upgradeLabel }">{{ label }}</span>
       </button>
     </div>
   </section>

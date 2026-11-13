@@ -1,5 +1,6 @@
 import type { RoomInfo } from './net'
 import { RARITY_COLORS, rarityOf, type Rarity } from './rarity'
+import { roadColor } from './roads'
 
 export type Terrain = 'ice' | 'grass' | 'desert'
 
@@ -78,6 +79,25 @@ export function pickaxeSvg(rarity: Rarity): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -1 17 17">${pickaxeShape(RARITY_COLORS[rarity])}</svg>`
 }
 
+// Where each road direction meets the edge of a 64×64 tile.
+const ROAD_ENDS: Record<string, string> = { n: '32 0', e: '64 32', s: '32 64', w: '0 32' }
+
+// Narrow roads from the center to each linked edge, in the road level's color and
+// outlined so they show up on ice. One link is a line to that edge, two opposite
+// links a line straight across, two adjacent links an L, and all four a cross.
+// Square caps fill the corner where segments meet; the tile clips their far ends.
+// A road with no links yet is a dot in the center.
+function roadsShape(roads: number, links: string): string {
+  if (roads <= 0) return ''
+  const color = roadColor(roads)
+  if (!links) return `<circle cx="32" cy="32" r="3" fill="${color}" stroke="#222" stroke-width="1"/>`
+  const d = [...links].map((dir) => `M32 32 L${ROAD_ENDS[dir]}`).join(' ')
+  return `<g fill="none" stroke-linecap="square">
+    <path d="${d}" stroke="#222" stroke-width="4"/>
+    <path d="${d}" stroke="${color}" stroke-width="2"/>
+  </g>`
+}
+
 // The properties that change how a room looks. Rooms with the same key share an image.
 function look(room: Pick<RoomInfo, 'temperature' | 'ore'>) {
   const terrain = terrainOf(room.temperature)
@@ -86,20 +106,22 @@ function look(room: Pick<RoomInfo, 'temperature' | 'ore'>) {
   return { terrain, shade: Math.round(within * (SHADES - 1)), rarity: rarityOf(room.ore) }
 }
 
-function svg(terrain: Terrain, shade: number, rarity: Rarity): string {
+function svg(terrain: Terrain, shade: number, rarity: Rarity, roads = 0, links = ''): string {
   const base = shadeColor(terrain, shade)
   // Rendered at 128px so it stays sharp on high-DPI screens when zoomed in.
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
     <rect width="64" height="64" fill="${hsl(base)}"/>
     ${texture(terrain, hsl(base, 12))}
+    ${roadsShape(roads, links)}
     ${pickaxe(rarity)}
   </svg>`
 }
 
 // roomSvg returns the SVG markup for a room's top-down image.
-export function roomSvg(room: RoomInfo): string {
+// links are the directions its roads lead, from roadLinks().
+export function roomSvg(room: RoomInfo, links: string): string {
   const { terrain, shade, rarity } = look(room)
-  return svg(terrain, shade, rarity)
+  return svg(terrain, shade, rarity, room.roads, links)
 }
 
 // terrainSvg returns the terrain image for a temperature, without the ore marker.
@@ -121,15 +143,16 @@ const cache = new Map<string, HTMLImageElement>()
 
 // roomImage returns a room's image ready to draw on a canvas, or null while it
 // is still loading; onLoad is called when it finishes so the caller can redraw.
-// Images are cached, and there are at most 3 terrains × 5 shades × 4 rarities.
-export function roomImage(room: RoomInfo, onLoad: () => void): HTMLImageElement | null {
+// links are the directions its roads lead, from roadLinks(). Images are cached
+// by everything that changes how they look: terrain, shade, rarity and roads.
+export function roomImage(room: RoomInfo, links: string, onLoad: () => void): HTMLImageElement | null {
   const { terrain, shade, rarity } = look(room)
-  const key = `${terrain}-${shade}-${rarity}`
+  const key = `${terrain}-${shade}-${rarity}-${room.roads}-${links}`
   let img = cache.get(key)
   if (!img) {
     img = new Image()
     img.onload = onLoad
-    img.src = svgUrl(svg(terrain, shade, rarity))
+    img.src = svgUrl(svg(terrain, shade, rarity, room.roads, links))
     cache.set(key, img)
   }
   return img.complete && img.naturalWidth > 0 ? img : null

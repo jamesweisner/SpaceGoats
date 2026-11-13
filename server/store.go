@@ -110,8 +110,8 @@ func (s *Store) CreateWorld(seed uint64, rooms map[Pos]*Room) error {
 		return err
 	}
 	for p, r := range rooms {
-		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear) VALUES (?, ?, ?, ?, ?)`,
-			p.X, p.Y, r.Temperature, r.Ore, r.IsClear)
+		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear, roads) VALUES (?, ?, ?, ?, ?, ?)`,
+			p.X, p.Y, r.Temperature, r.Ore, r.IsClear, r.Roads)
 		if err != nil {
 			return fmt.Errorf("%w (%s)", err, staleDB)
 		}
