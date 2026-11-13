@@ -250,6 +250,8 @@ canvas {
   left: 8px;
   font-size: 12px;
   color: #888;
+  /* A thin dark outline keeps the text readable over any terrain color. */
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
   pointer-events: none;
 }
 /* Show the touch legend when the main input is a finger rather than a mouse. */

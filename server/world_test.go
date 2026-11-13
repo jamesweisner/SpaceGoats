@@ -244,15 +244,16 @@ func TestUpgradeSyncsAllClients(t *testing.T) {
 	w.events <- Event{Kind: EventUpgrade, Client: a, Pos: Pos{}, Network: Roads}
 	w.events <- Event{Kind: EventUpgrade, Client: b, Pos: Pos{}, Network: Power}
 	w.runBatch()
-	want := w.roomMsg(Pos{})
-	if !reflect.DeepEqual(want.Constructing, []Network{Roads, Power}) || want.Roads != 1 || want.Power != 1 {
-		t.Fatalf("room %+v, want both constructing at the starting levels", want)
-	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
 		recv(t, c, &up)
-		if len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0], want) {
-			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
+		if len(up.Rooms) != 1 || up.Rooms[0].Roads != 1 || up.Rooms[0].Power != 1 {
+			t.Fatalf("client %s got %+v, want the start room at the starting levels", c.PlayerID, up)
+		}
+		for _, n := range []Network{Roads, Power} {
+			if p, ok := up.Rooms[0].Constructing[n]; !ok || p.Duration != 10 || p.Elapsed < 0 || p.Elapsed > 10 {
+				t.Fatalf("client %s got %s progress %+v (found %v), want a 10ms job just started", c.PlayerID, n, p, ok)
+			}
 		}
 	}
 	if w.upgrade(Pos{}, Roads) || w.upgrade(Pos{}, Power) {
@@ -263,14 +264,15 @@ func TestUpgradeSyncsAllClients(t *testing.T) {
 	for w.roomMsg(Pos{}).Power != 2 || w.roomMsg(Pos{}).Roads != 2 {
 		w.runBatch()
 	}
-	want = w.roomMsg(Pos{})
+	want := w.roomMsg(Pos{})
 	if len(want.Constructing) != 0 {
 		t.Fatalf("room %+v, want nothing constructing", want)
 	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
 		for len(c.send) > 0 {
-			recv(t, c, &up) // The last update has the finished room.
+			up = updateMsg{} // Unmarshal merges into existing maps, so start fresh.
+			recv(t, c, &up)  // The last update has the finished room.
 		}
 		if len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0], want) {
 			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
@@ -355,15 +357,16 @@ func TestConstructionPersistsAcrossRestart(t *testing.T) {
 	w.events <- Event{Kind: EventUpgrade, Client: c, Pos: Pos{}, Network: Power}
 	w.runBatch()
 	j := job{Pos{}, Power}
-	doneAt := w.constructions[j]
+	want := w.constructions[j]
 	w.store.Close()
 
 	w = newTestWorld(t, path)
 	if got := w.rooms[Pos{}].Roads; got != 2 {
 		t.Fatalf("reloaded roads %d, want 2", got)
 	}
-	if got, ok := w.constructions[j]; !ok || got.UnixMilli() != doneAt.UnixMilli() {
-		t.Fatalf("reloaded construction %v (found %v), want %v", got, ok, doneAt)
+	if got, ok := w.constructions[j]; !ok || got.StartedAt.UnixMilli() != want.StartedAt.UnixMilli() ||
+		got.DoneAt.UnixMilli() != want.DoneAt.UnixMilli() {
+		t.Fatalf("reloaded construction %v (found %v), want %v", got, ok, want)
 	}
 	if _, ok := w.constructions[job{Pos{}, Roads}]; ok {
 		t.Fatal("reloaded a roads job that was never started")

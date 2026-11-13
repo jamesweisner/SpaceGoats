@@ -12,7 +12,13 @@ export interface RoomInfo {
   ore: number // Ore abundance, 0 to 1.
   roads: number // Road quality, 0 (none) to 4.
   power: number // Power grid, 0 (disconnected) to 2 (high voltage).
-  constructing: Network[] // Networks with an upgrade under construction.
+  constructing: Partial<Record<Network, Job>> // Networks with an upgrade under construction.
+}
+
+// A construction job, timed by this client's own clock because the server's may not agree with it.
+export interface Job {
+  startedAt: number // performance.now() when the job started, worked out from how long ago the server says that was.
+  duration: number // Milliseconds.
 }
 
 export interface World {
@@ -68,13 +74,19 @@ function apply(world: World, msg: any) {
   }
   for (const [id, pos] of Object.entries(msg.players ?? {})) world.players.set(id, pos as Pos)
   for (const id of msg.gone ?? []) world.players.delete(id)
+  const now = performance.now()
   for (const r of msg.rooms ?? []) {
+    // The server says how long ago each job started rather than when, so clock differences don't matter.
+    const constructing: RoomInfo['constructing'] = {}
+    for (const [n, p] of Object.entries(r.constructing ?? {}) as [Network, any][]) {
+      constructing[n] = { startedAt: now - p.elapsed, duration: p.duration }
+    }
     world.rooms.set(roomKey(r.x, r.y), {
       temperature: r.temperature,
       ore: r.ore,
       roads: r.roads,
       power: r.power,
-      constructing: r.constructing ?? [],
+      constructing,
     })
   }
 }

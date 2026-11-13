@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { Network, RoomInfo } from './net'
 import { NETWORKS, NETWORK_MAX } from './network'
 import { POWER_NAMES, powerColor, powerSvg } from './power'
@@ -22,13 +22,13 @@ const LINES: Record<Network, {
     names: ROAD_NAMES,
     icon: roadSvg,
     color: roadColor,
-    labels: ['Upgrade', 'Under Construction...', 'No adjacent roads', 'Upgrade adjacent roads first'],
+    labels: ['Upgrade', 'Under construction...', 'No adjacent roads', 'Upgrade adjacent roads'],
   },
   power: {
     names: POWER_NAMES,
     icon: powerSvg,
     color: powerColor,
-    labels: ['Upgrade', 'Under Construction...', 'No adjacent power', 'Upgrade adjacent power first'],
+    labels: ['Upgrade', 'Under construction...', 'No adjacent power', 'Upgrade adjacent power'],
   },
 }
 
@@ -39,10 +39,35 @@ const PPM_PER_UNIT = 1000
 const terrain = computed(() => terrainOf(props.room.temperature))
 const oreRarity = computed(() => rarityOf(props.room.ore))
 const ppm = computed(() => Math.round(props.room.ore * PPM_PER_UNIT).toLocaleString())
+
+// The clock, ticking every frame while anything is under construction so the progress bars move.
+const now = ref(performance.now())
+let frame = 0
+function tick() {
+  now.value = performance.now()
+  frame = requestAnimationFrame(tick)
+}
+watch(
+  () => Object.keys(props.room.constructing).length > 0,
+  (busy) => {
+    cancelAnimationFrame(frame)
+    if (busy) tick()
+  },
+  { immediate: true },
+)
+onUnmounted(() => cancelAnimationFrame(frame))
+
+// How far along a network's construction job is, from 0 to 1.
+function progress(n: Network): number {
+  const job = props.room.constructing[n]
+  if (!job) return 0
+  return Math.min(1, Math.max(0, (now.value - job.startedAt) / job.duration))
+}
+
 // What a network's Upgrade button says: why it is disabled, if it is.
 function upgradeLabel(n: Network): string {
   const [upgrade, constructing, none, behind] = LINES[n].labels
-  if (props.room.constructing.includes(n)) return constructing
+  if (props.room.constructing[n]) return constructing
   if (props.limits[n] === 0) return none
   if (props.room[n] >= props.limits[n]) return behind
   return upgrade
@@ -65,7 +90,6 @@ function upgradeLabel(n: Network): string {
     <div v-for="n in NETWORKS" :key="n" class="item">
       <img :src="svgUrl(LINES[n].icon(room[n]))" alt="" />
       <span :style="{ color: room[n] > 0 ? LINES[n].color(room[n]) : undefined }">{{ LINES[n].names[room[n]] }}</span>
-      <span class="spinner" :class="{ idle: !room.constructing.includes(n) }" aria-hidden="true" />
       <!-- Hidden once fully upgraded. -->
       <button
         v-if="room[n] < NETWORK_MAX[n]"
@@ -73,6 +97,13 @@ function upgradeLabel(n: Network): string {
         :disabled="upgradeLabel(n) !== LINES[n].labels[0]"
         @click="emit('upgrade', n)"
       >
+        <!-- Fills the button's background from left to right while under construction. -->
+        <span
+          v-if="room.constructing[n]"
+          class="progress"
+          :style="{ width: `${progress(n) * 100}%` }"
+          aria-hidden="true"
+        />
         <!-- All labels share one grid cell, so the button is always as wide as the longest. -->
         <span v-for="label in LINES[n].labels" :key="label" :class="{ idle: label !== upgradeLabel(n) }">{{ label }}</span>
       </button>
@@ -113,27 +144,17 @@ img {
 .value {
   flex: 1;
 }
-/* Hidden but still taking up space, so the layout doesn't shift when construction starts or ends. */
+/* Hidden but still taking up space, so the button's width doesn't change with its label. */
 .idle {
   visibility: hidden;
 }
-.spinner {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border: 2px solid #666;
-  border-top-color: #ddd;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .upgrade {
+  position: relative;
+  isolation: isolate; /* Keeps the progress bar behind the label but in front of the background. */
+  overflow: hidden;
   display: inline-grid;
   flex: none;
+  margin-left: auto; /* Right-justified, so the buttons line up with one another. */
   padding: 6px 12px;
   font: inherit;
   font-size: 14px;
@@ -146,11 +167,26 @@ img {
 .upgrade > span {
   grid-area: 1 / 1;
 }
+.upgrade > .progress {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: #2f4a6b;
+}
 .upgrade:hover:not(:disabled) {
   background: #363636;
 }
 .upgrade:disabled {
   color: #777;
   cursor: default;
+}
+/* Slightly smaller text on phones, so building names and button labels don't wrap. */
+@media (pointer: coarse) {
+  .item {
+    font-size: 14px;
+  }
+  .upgrade {
+    font-size: 12px;
+  }
 }
 </style>

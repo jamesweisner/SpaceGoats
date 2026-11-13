@@ -34,6 +34,12 @@ type job struct {
 	Network Network
 }
 
+// construction is when a job started and when it finishes.
+type construction struct {
+	StartedAt time.Time
+	DoneAt    time.Time
+}
+
 type Pos struct {
 	X int `json:"x"`
 	Y int `json:"y"`
@@ -67,13 +73,20 @@ type Event struct {
 
 // roomMsg is what players may see of a room. Only cleared rooms are sent.
 type roomMsg struct {
-	X            int       `json:"x"`
-	Y            int       `json:"y"`
-	Temperature  int       `json:"temperature"`
-	Ore          float64   `json:"ore"`
-	Roads        int       `json:"roads"`
-	Power        int       `json:"power"`
-	Constructing []Network `json:"constructing"` // Networks with an upgrade under construction.
+	X            int                     `json:"x"`
+	Y            int                     `json:"y"`
+	Temperature  int                     `json:"temperature"`
+	Ore          float64                 `json:"ore"`
+	Roads        int                     `json:"roads"`
+	Power        int                     `json:"power"`
+	Constructing map[Network]progressMsg `json:"constructing"` // Networks with an upgrade under construction.
+}
+
+// progressMsg is how far along a construction job is. It gives durations
+// rather than times, since the server's and the client's clocks may not agree.
+type progressMsg struct {
+	Elapsed  int64 `json:"elapsed"`  // Milliseconds since the job started, as of sending.
+	Duration int64 `json:"duration"` // Milliseconds the whole job takes.
 }
 
 // snapshotMsg is the full state a client needs, sent when it connects.
@@ -104,8 +117,8 @@ type World struct {
 	clients map[*Client]bool
 	online  map[string]int // Connected clients per player.
 
-	// Upgrades under construction, by when they finish. One per network per room at a time.
-	constructions map[job]time.Time
+	// Upgrades under construction. One per network per room at a time.
+	constructions map[job]construction
 
 	// Changes made by the current batch.
 	dirtyPlayers map[string]bool  // To save.
@@ -157,8 +170,8 @@ func NewWorld(store *Store) (*World, error) {
 		buildTime:     buildTime,
 	}
 	// Restart the timers of jobs that were under construction. Overdue ones finish right away.
-	for j, doneAt := range constructions {
-		w.schedule(j, doneAt)
+	for j, c := range constructions {
+		w.schedule(j, c.DoneAt)
 	}
 	return w, nil
 }
@@ -264,11 +277,18 @@ func (w *World) upgrade(p Pos, n Network) bool {
 	if _, busy := w.constructions[j]; busy {
 		return false
 	}
-	doneAt := time.Now().Add(w.buildTime)
-	w.constructions[j] = doneAt
+	now := time.Now()
+	c := construction{StartedAt: now, DoneAt: now.Add(w.buildDuration(p, n))}
+	w.constructions[j] = c
 	w.dirtyRooms[p] = true
-	w.schedule(j, doneAt)
+	w.schedule(j, c.DoneAt)
 	return true
+}
+
+// buildDuration is how long upgrading a room's network takes.
+// For now every job takes the same time.
+func (w *World) buildDuration(p Pos, n Network) time.Duration {
+	return w.buildTime
 }
 
 // limit is the highest level a room's network may reach. The center room's
@@ -306,10 +326,13 @@ func (w *World) finish(j job) {
 
 func (w *World) roomMsg(p Pos) roomMsg {
 	r := w.rooms[p]
-	constructing := []Network{}
+	constructing := map[Network]progressMsg{}
 	for _, n := range []Network{Roads, Power} {
-		if _, ok := w.constructions[job{p, n}]; ok {
-			constructing = append(constructing, n)
+		if c, ok := w.constructions[job{p, n}]; ok {
+			constructing[n] = progressMsg{
+				Elapsed:  time.Since(c.StartedAt).Milliseconds(),
+				Duration: c.DoneAt.Sub(c.StartedAt).Milliseconds(),
+			}
 		}
 	}
 	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore,
@@ -323,7 +346,7 @@ func (w *World) commit() {
 			players[id] = w.players[id]
 		}
 		rooms := map[Pos]Room{}
-		constructions := map[job]time.Time{}
+		constructions := map[job]construction{}
 		for p := range w.dirtyRooms {
 			rooms[p] = *w.rooms[p]
 			for _, n := range []Network{Roads, Power} {

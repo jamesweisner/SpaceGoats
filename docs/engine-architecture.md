@@ -4,7 +4,7 @@
 
 Player commands arrive via websocket and are sent to the event queue as they come in. Timers that go off also push to the event queue. A single game thread per world processes these queued events. This game thread keep an outbox for messages to clients and sends them once a persistence layer batch is cut.
 
-A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads, power and construction). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
+A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads, power and construction). Each room under construction lists, per network, how long ago the job started and how long it takes in total (`elapsed` and `duration`, in milliseconds). The server sends durations rather than timestamps because the server's and client's clocks may not agree; network latency is small enough to ignore. A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
 
 ## Persistence Layer
 

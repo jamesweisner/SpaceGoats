@@ -35,12 +35,13 @@ var schema = []string{
 		PRIMARY KEY (x, y)
 	)`,
 	// Construction jobs in progress, one per network ("roads" or "power") per
-	// room, with when each finishes (Unix milliseconds).
+	// room, with when each started and finishes (Unix milliseconds).
 	`CREATE TABLE IF NOT EXISTS constructions (
-		x       INTEGER NOT NULL,
-		y       INTEGER NOT NULL,
-		network TEXT NOT NULL,
-		done_at INTEGER NOT NULL,
+		x          INTEGER NOT NULL,
+		y          INTEGER NOT NULL,
+		network    TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		done_at    INTEGER NOT NULL,
 		PRIMARY KEY (x, y, network)
 	)`,
 }
@@ -141,29 +142,29 @@ func (s *Store) LoadPlayers() (map[string]Pos, error) {
 	return players, rows.Err()
 }
 
-// LoadConstructions returns when each construction job finishes.
-func (s *Store) LoadConstructions() (map[job]time.Time, error) {
-	rows, err := s.db.Query(`SELECT x, y, network, done_at FROM constructions`)
+// LoadConstructions returns when each construction job started and finishes.
+func (s *Store) LoadConstructions() (map[job]construction, error) {
+	rows, err := s.db.Query(`SELECT x, y, network, started_at, done_at FROM constructions`)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%s)", err, staleDB)
 	}
 	defer rows.Close()
 
-	jobs := map[job]time.Time{}
+	jobs := map[job]construction{}
 	for rows.Next() {
 		var j job
-		var doneAt int64
-		if err := rows.Scan(&j.Pos.X, &j.Pos.Y, &j.Network, &doneAt); err != nil {
+		var startedAt, doneAt int64
+		if err := rows.Scan(&j.Pos.X, &j.Pos.Y, &j.Network, &startedAt, &doneAt); err != nil {
 			return nil, err
 		}
-		jobs[j] = time.UnixMilli(doneAt)
+		jobs[j] = construction{time.UnixMilli(startedAt), time.UnixMilli(doneAt)}
 	}
 	return jobs, rows.Err()
 }
 
-// Save writes one batch of dirty state in a single transaction. A zero time
-// in constructions means there is no job, so its row is deleted.
-func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[job]time.Time) error {
+// Save writes one batch of dirty state in a single transaction. A zero
+// construction means there is no job, so its row is deleted.
+func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[job]construction) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -184,14 +185,14 @@ func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions m
 			return err
 		}
 	}
-	for j, doneAt := range constructions {
+	for j, c := range constructions {
 		var err error
-		if doneAt.IsZero() {
+		if c.DoneAt.IsZero() {
 			_, err = tx.Exec(`DELETE FROM constructions WHERE x = ? AND y = ? AND network = ?`,
 				j.Pos.X, j.Pos.Y, j.Network)
 		} else {
-			_, err = tx.Exec(`INSERT OR REPLACE INTO constructions (x, y, network, done_at) VALUES (?, ?, ?, ?)`,
-				j.Pos.X, j.Pos.Y, j.Network, doneAt.UnixMilli())
+			_, err = tx.Exec(`INSERT OR REPLACE INTO constructions (x, y, network, started_at, done_at)
+				VALUES (?, ?, ?, ?, ?)`, j.Pos.X, j.Pos.Y, j.Network, c.StartedAt.UnixMilli(), c.DoneAt.UnixMilli())
 		}
 		if err != nil {
 			return err
