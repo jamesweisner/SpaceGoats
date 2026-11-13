@@ -87,26 +87,29 @@ function upgradeLabel(n: Network): string {
     </div>
 
     <h2>Buildings</h2>
-    <div v-for="n in NETWORKS" :key="n" class="item">
-      <img :src="svgUrl(LINES[n].icon(room[n]))" alt="" />
-      <span :style="{ color: room[n] > 0 ? LINES[n].color(room[n]) : undefined }">{{ LINES[n].names[room[n]] }}</span>
-      <!-- Hidden once fully upgraded. -->
-      <button
-        v-if="room[n] < NETWORK_MAX[n]"
-        class="upgrade"
-        :disabled="upgradeLabel(n) !== LINES[n].labels[0]"
-        @click="emit('upgrade', n)"
-      >
-        <!-- Fills the button's background from left to right while under construction. -->
-        <span
-          v-if="room.constructing[n]"
-          class="progress"
-          :style="{ width: `${progress(n) * 100}%` }"
-          aria-hidden="true"
-        />
-        <!-- All labels share one grid cell, so the button is always as wide as the longest. -->
-        <span v-for="label in LINES[n].labels" :key="label" :class="{ idle: label !== upgradeLabel(n) }">{{ label }}</span>
-      </button>
+    <!-- One grid shared by every building line, so all the Upgrade buttons are as wide as the widest. -->
+    <div class="buildings">
+      <div v-for="n in NETWORKS" :key="n" class="item">
+        <img :src="svgUrl(LINES[n].icon(room[n]))" alt="" />
+        <span :style="{ color: room[n] > 0 ? LINES[n].color(room[n]) : undefined }">{{ LINES[n].names[room[n]] }}</span>
+        <!-- Hidden once fully upgraded. -->
+        <button
+          v-if="room[n] < NETWORK_MAX[n]"
+          class="upgrade"
+          :disabled="upgradeLabel(n) !== LINES[n].labels[0]"
+          @click="emit('upgrade', n)"
+        >
+          <!-- Fills the button's background from left to right while under construction. -->
+          <span
+            v-if="room.constructing[n]"
+            class="progress"
+            :style="{ width: `${progress(n) * 100}%` }"
+            aria-hidden="true"
+          />
+          <!-- All labels share one grid cell, so the button is always as wide as its longest label. -->
+          <span v-for="label in LINES[n].labels" :key="label" :class="{ idle: label !== upgradeLabel(n) }">{{ label }}</span>
+        </button>
+      </div>
     </div>
   </section>
 </template>
@@ -144,6 +147,17 @@ img {
 .value {
   flex: 1;
 }
+/* Icon, name and Upgrade button columns, shared by each building line through subgrid. */
+.buildings {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 10px;
+}
+.buildings > .item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
 /* Hidden but still taking up space, so the button's width doesn't change with its label. */
 .idle {
   visibility: hidden;
@@ -153,8 +167,8 @@ img {
   isolation: isolate; /* Keeps the progress bar behind the label but in front of the background. */
   overflow: hidden;
   display: inline-grid;
-  flex: none;
-  margin-left: auto; /* Right-justified, so the buttons line up with one another. */
+  grid-column: 3; /* Always the button column, even if a line has no name. */
+  justify-self: stretch; /* Fills the shared column, so every button is the same width. */
   padding: 6px 12px;
   font: inherit;
   font-size: 14px;
@@ -164,14 +178,15 @@ img {
   border-radius: 4px;
   cursor: pointer;
 }
-.upgrade > span {
+.upgrade > span:not(.progress) {
   grid-area: 1 / 1;
 }
+/* No grid area, so it is positioned against the whole button rather than the label's grid cell. */
 .upgrade > .progress {
   position: absolute;
   inset: 0 auto 0 0;
   z-index: -1;
-  background: #2f4a6b;
+  background: #444;
 }
 .upgrade:hover:not(:disabled) {
   background: #363636;
