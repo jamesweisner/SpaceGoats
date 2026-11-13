@@ -13,6 +13,8 @@ const (
 	batchMaxAge    = 100 * time.Millisecond
 	eventQueueSize = 1024
 	clientSendSize = 64
+	roadsMax       = 4               // Maglev Superhighways.
+	buildTime      = 5 * time.Second // Hard-coded for now: every construction job takes this long.
 )
 
 type Pos struct {
@@ -34,20 +36,25 @@ const (
 	EventJoin EventKind = iota
 	EventLeave
 	EventMove
+	EventUpgradeRoads // A player asked to upgrade a room's roads.
+	EventBuilt        // A construction timer went off.
 )
 
 type Event struct {
 	Kind   EventKind
 	Client *Client
 	Dir    string // For EventMove: "n", "s", "e" or "w".
+	Pos    Pos    // For EventUpgradeRoads and EventBuilt: the room.
 }
 
 // roomMsg is what players may see of a room. Only cleared rooms are sent.
 type roomMsg struct {
-	X           int     `json:"x"`
-	Y           int     `json:"y"`
-	Temperature int     `json:"temperature"`
-	Ore         float64 `json:"ore"`
+	X            int     `json:"x"`
+	Y            int     `json:"y"`
+	Temperature  int     `json:"temperature"`
+	Ore          float64 `json:"ore"`
+	Roads        int     `json:"roads"`
+	Constructing bool    `json:"constructing"` // A road upgrade is under construction.
 }
 
 // snapshotMsg is the full state a client needs, sent when it connects.
@@ -64,7 +71,7 @@ type updateMsg struct {
 	Type    string         `json:"type"`
 	Players map[string]Pos `json:"players,omitempty"` // Players who moved or came online.
 	Gone    []string       `json:"gone,omitempty"`    // Players who went offline.
-	Rooms   []roomMsg      `json:"rooms,omitempty"`   // Rooms newly cleared.
+	Rooms   []roomMsg      `json:"rooms,omitempty"`   // Rooms newly cleared or otherwise changed.
 }
 
 // World owns all game state. Only the goroutine running Run touches it;
@@ -78,14 +85,18 @@ type World struct {
 	clients map[*Client]bool
 	online  map[string]int // Connected clients per player.
 
+	// Road upgrades under construction, by when they finish. One per room at a time.
+	constructions map[Pos]time.Time
+
 	// Changes made by the current batch.
 	dirtyPlayers map[string]bool  // To save.
 	changed      map[string]bool  // To broadcast: moved, came online or went offline.
-	newlyCleared []Pos            // To save and broadcast.
+	dirtyRooms   map[Pos]bool     // To save and broadcast: cleared, or roads or constructions changed.
 	joined       map[*Client]bool // To send a snapshot.
 
 	maxEvents int
 	maxAge    time.Duration
+	buildTime time.Duration
 }
 
 // NewWorld loads the world from the store, generating it first if the store is empty.
@@ -106,19 +117,31 @@ func NewWorld(store *Store) (*World, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &World{
-		events:       make(chan Event, eventQueueSize),
-		store:        store,
-		players:      players,
-		rooms:        rooms,
-		clients:      map[*Client]bool{},
-		online:       map[string]int{},
-		dirtyPlayers: map[string]bool{},
-		changed:      map[string]bool{},
-		joined:       map[*Client]bool{},
-		maxEvents:    batchMaxEvents,
-		maxAge:       batchMaxAge,
-	}, nil
+	constructions, err := store.LoadConstructions()
+	if err != nil {
+		return nil, err
+	}
+	w := &World{
+		events:        make(chan Event, eventQueueSize),
+		store:         store,
+		players:       players,
+		rooms:         rooms,
+		clients:       map[*Client]bool{},
+		online:        map[string]int{},
+		constructions: constructions,
+		dirtyPlayers:  map[string]bool{},
+		changed:       map[string]bool{},
+		dirtyRooms:    map[Pos]bool{},
+		joined:        map[*Client]bool{},
+		maxEvents:     batchMaxEvents,
+		maxAge:        batchMaxAge,
+		buildTime:     buildTime,
+	}
+	// Restart the timers of jobs that were under construction. Overdue ones finish right away.
+	for p, doneAt := range constructions {
+		w.schedule(p, doneAt)
+	}
+	return w, nil
 }
 
 func (w *World) Run() {
@@ -169,6 +192,12 @@ func (w *World) apply(ev Event) {
 		if w.clients[ev.Client] {
 			w.move(ev.Client.PlayerID, ev.Dir)
 		}
+	case EventUpgradeRoads:
+		if w.clients[ev.Client] {
+			w.upgradeRoads(ev.Pos)
+		}
+	case EventBuilt:
+		w.finishRoads(ev.Pos)
 	}
 }
 
@@ -201,22 +230,62 @@ func (w *World) move(id, dir string) bool {
 func (w *World) clear(p Pos) {
 	if r := w.rooms[p]; !r.IsClear {
 		r.IsClear = true
-		w.newlyCleared = append(w.newlyCleared, p)
+		w.dirtyRooms[p] = true
 	}
+}
+
+// upgradeRoads starts a job that raises a cleared room's roads by one level
+// when its timer goes off. A room builds one upgrade at a time.
+func (w *World) upgradeRoads(p Pos) bool {
+	r := w.rooms[p]
+	if r == nil || !r.IsClear || r.Roads >= roadsMax {
+		return false
+	}
+	if _, busy := w.constructions[p]; busy {
+		return false
+	}
+	doneAt := time.Now().Add(w.buildTime)
+	w.constructions[p] = doneAt
+	w.dirtyRooms[p] = true
+	w.schedule(p, doneAt)
+	return true
+}
+
+// schedule queues an EventBuilt for the room when its job is due.
+func (w *World) schedule(p Pos, doneAt time.Time) {
+	time.AfterFunc(time.Until(doneAt), func() {
+		w.events <- Event{Kind: EventBuilt, Pos: p}
+	})
+}
+
+func (w *World) finishRoads(p Pos) {
+	if _, ok := w.constructions[p]; !ok {
+		return
+	}
+	delete(w.constructions, p)
+	w.rooms[p].Roads++
+	w.dirtyRooms[p] = true
 }
 
 func (w *World) roomMsg(p Pos) roomMsg {
 	r := w.rooms[p]
-	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore}
+	_, constructing := w.constructions[p]
+	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore, Roads: r.Roads, Constructing: constructing}
 }
 
 func (w *World) commit() {
-	if len(w.dirtyPlayers) > 0 || len(w.newlyCleared) > 0 {
-		save := map[string]Pos{}
+	if len(w.dirtyPlayers) > 0 || len(w.dirtyRooms) > 0 {
+		players := map[string]Pos{}
 		for id := range w.dirtyPlayers {
-			save[id] = w.players[id]
+			players[id] = w.players[id]
 		}
-		if err := w.store.Save(save, w.newlyCleared); err != nil {
+		rooms := map[Pos]Room{}
+		constructions := map[Pos]time.Time{}
+		for p := range w.dirtyRooms {
+			rooms[p] = *w.rooms[p]
+			constructions[p] = w.constructions[p] // Zero if the room has no job.
+		}
+		if err := w.store.Save(players, rooms, constructions); err != nil {
 			// Memory and disk would disagree. Exit and let a restart reload from disk.
 			log.Fatalf("save failed: %v", err)
 		}
@@ -225,9 +294,9 @@ func (w *World) commit() {
 	// Build the outbox, then reset the batch before sending: a slow client
 	// dropped while sending is a change that belongs to the next batch.
 	var update []byte
-	if len(w.changed) > 0 || len(w.newlyCleared) > 0 {
+	if len(w.changed) > 0 || len(w.dirtyRooms) > 0 {
 		msg := updateMsg{Type: "update", Players: map[string]Pos{}}
-		for _, p := range w.newlyCleared {
+		for p := range w.dirtyRooms {
 			msg.Rooms = append(msg.Rooms, w.roomMsg(p))
 		}
 		for id := range w.changed {
@@ -243,7 +312,7 @@ func (w *World) commit() {
 
 	clear(w.dirtyPlayers)
 	clear(w.changed)
-	w.newlyCleared = nil
+	clear(w.dirtyRooms)
 	w.joined = map[*Client]bool{}
 
 	for c := range w.clients {

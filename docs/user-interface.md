@@ -33,6 +33,24 @@ Below the map is the Room View which shows the contents and properties of the se
 - Terrain summary which can expand for more details
 - Buildings summary which can expand into an interactable build manager
 
+For now the Room View always shows the room the player is in; selecting other rooms comes later. It is built so far from two sections, each a list of line items with a 32px icon, a label and a value:
+
+- **Terrain**
+  - Temperature: the room's map terrain image (without the ore marker), then the temperature in °F and the terrain name.
+  - Ore: the map's pickaxe in the ore's [rarity color](#rarity-colors) (shown for every tier here, unlike on the map), then abundance in parts per million (abundance 0–1 shown as 0–1,000 PPM) and the rarity name.
+- **Build**
+  - Roads: an icon and name for the room's road quality, colored by level, and an Upgrade button.
+
+| Roads | Name                 | Icon                                    | Color     |
+|-------|----------------------|-----------------------------------------|-----------|
+| 0     | No Roads             | Dotted empty box, like unexplored rooms | `#555`    |
+| 1     | Primitive Paths      | Winding dotted trail                    | Common    |
+| 2     | Paved Roads          | Two edges and a dashed center line      | Rare      |
+| 3     | Shipping Railways    | Two rails on ties                       | Epic      |
+| 4     | Maglev Superhighways | Enclosed guideway with chevrons         | Legendary |
+
+Upgrade asks the server to start a construction job that raises the roads by one level. While it runs, a spinner shows beside the button and the button reads "Under Construction..." and is disabled; every connected player sees the same state. The spinner and both button labels always reserve their space so the layout doesn't shift. The button is also disabled at Maglev Superhighways.
+
 The player must remove enemies from an adjacent room before entering a room, so the Room View only appears for rooms that have been cleared and explored. If the player selects an unexplored room, the Room View shows up blank except for a background image that visually communicates the room has not been explored and "here be monsters".
 
 ### Battle View

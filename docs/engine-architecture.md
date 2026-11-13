@@ -4,7 +4,7 @@
 
 Player commands arrive via websocket and are sent to the event queue as they come in. Timers that go off also push to the event queue. A single game thread per world processes these queued events. This game thread keep an outbox for messages to clients and sends them once a persistence layer batch is cut.
 
-A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and newly cleared rooms). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
+A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads and construction). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
 
 ## Persistence Layer
 
@@ -15,6 +15,8 @@ Game state gets saved to a SQLite database (one per world) in WAL mode and synch
 - The batch hits an age cap of 100ms.
 
 Worlds with no connected players leave memory after a grace period of 5 minutes. Connected but idle players get timed out after 10 minutes. Loaded worlds have all game state fully in memory, with no need to SELECT the database to get current game state.
+
+AGENT NOTE: For now don't bother with migrations. I know when to remove world.db for testing.
 
 ## World Generation
 
@@ -52,8 +54,9 @@ The game world consists of MUD-style "rooms" on a grid. Each game world is rough
 - `isClear`: set once any player has entered the room. Stored as `rooms.is_clear` in SQLite.
 - `temperature`: °F from 0 to 100. Determines terrain: below 32°F is ice, 32–80°F is grass, above 80°F is desert.
 - `ore`: ore abundance from 0 to 1.
+- `roads`: quality of all roads in the room, 0 (none) to 4 (Maglev Superhighways). Starts at 0 from the `rooms.roads` column default; world generation doesn't set it.
 
-A room's `temperature` and `ore` are only sent to clients once the room is cleared.
+A room's properties are only sent to clients once the room is cleared.
 
 - A picture and text description based on properties otherwise invisible to the player.
 - Presence of any enemies i.e. alien plants (no enemy animals, this game is vegan)
@@ -62,3 +65,7 @@ A room's `temperature` and `ore` are only sent to clients once the room is clear
 - Fences and other static defenses
 - Goats and their roles producing milk, kids, defense (eating alien plants)
 - Specific buildings like farms, storage depos, machine shops, solar panels, etc.
+
+## Construction
+
+A player can upgrade a cleared room's roads by one level. This starts a construction job, saved in the `constructions` table with the time it finishes, and sets a timer that queues an event on the game thread when it's due. For now every job takes 5 seconds and a room builds one job at a time. When the server restarts, it restarts the timers of saved jobs; overdue ones finish right away. Clients see a room's `constructing` flag and `roads` in room updates.

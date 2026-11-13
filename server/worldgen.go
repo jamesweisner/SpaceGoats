@@ -11,6 +11,7 @@ type Room struct {
 	Temperature int     // °F, 0 to 100.
 	Ore         float64 // Ore abundance, 0 to 1 in unspecified units.
 	IsClear     bool
+	Roads       int // Road quality, 0 (none) to roadsMax. New rooms get 0 from the database default.
 }
 
 const (

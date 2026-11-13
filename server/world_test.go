@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestWorld(t *testing.T, dbPath string) *World {
@@ -227,5 +228,83 @@ func TestSnapshotHidesUnexploredRooms(t *testing.T) {
 	recv(t, c, &s)
 	if len(s.Rooms) != 1 || s.Rooms[0] != w.roomMsg(Pos{0, 0}) {
 		t.Fatalf("snapshot rooms %+v, want only the start room", s.Rooms)
+	}
+}
+
+func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	w.buildTime = 50 * time.Millisecond
+	a, b := newClient("a"), newClient("b")
+	join(t, w, a)
+	join(t, w, b)
+	<-a.send // Update from b joining.
+
+	// Starting the job: everyone sees the room under construction.
+	w.events <- Event{Kind: EventUpgradeRoads, Client: a, Pos: Pos{}}
+	w.runBatch()
+	want := w.roomMsg(Pos{})
+	if !want.Constructing || want.Roads != 0 {
+		t.Fatalf("room %+v, want constructing with no roads yet", want)
+	}
+	for _, c := range []*Client{a, b} {
+		var up updateMsg
+		recv(t, c, &up)
+		if len(up.Rooms) != 1 || up.Rooms[0] != want {
+			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
+		}
+	}
+	if w.upgradeRoads(Pos{}) {
+		t.Fatal("started a second job in a room already under construction")
+	}
+
+	// The timer goes off: everyone sees the finished roads.
+	w.runBatch()
+	want = w.roomMsg(Pos{})
+	if want.Constructing || want.Roads != 1 {
+		t.Fatalf("room %+v, want 1 road level and not constructing", want)
+	}
+	for _, c := range []*Client{a, b} {
+		var up updateMsg
+		recv(t, c, &up)
+		if len(up.Rooms) != 1 || up.Rooms[0] != want {
+			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
+		}
+	}
+}
+
+func TestUpgradeRoadsRejected(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	w.buildTime = time.Hour
+	join(t, w, newClient("a"))
+	if w.upgradeRoads(Pos{1, 0}) {
+		t.Fatal("upgraded an unexplored room")
+	}
+	if w.upgradeRoads(Pos{worldRadius + 1, 0}) {
+		t.Fatal("upgraded a room outside the world")
+	}
+	w.rooms[Pos{}].Roads = roadsMax
+	if w.upgradeRoads(Pos{}) {
+		t.Fatal("upgraded roads past the top level")
+	}
+}
+
+func TestConstructionPersistsAcrossRestart(t *testing.T) {
+	path := tempDB(t)
+	w := newTestWorld(t, path)
+	w.buildTime = time.Hour
+	c := newClient("a")
+	join(t, w, c)
+	w.rooms[Pos{}].Roads = 2
+	w.events <- Event{Kind: EventUpgradeRoads, Client: c, Pos: Pos{}}
+	w.runBatch()
+	doneAt := w.constructions[Pos{}]
+	w.store.Close()
+
+	w = newTestWorld(t, path)
+	if got := w.rooms[Pos{}].Roads; got != 2 {
+		t.Fatalf("reloaded roads %d, want 2", got)
+	}
+	if got, ok := w.constructions[Pos{}]; !ok || got.UnixMilli() != doneAt.UnixMilli() {
+		t.Fatalf("reloaded construction %v (found %v), want %v", got, ok, doneAt)
 	}
 }

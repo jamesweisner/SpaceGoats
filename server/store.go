@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -29,9 +30,19 @@ var schema = []string{
 		temperature INTEGER NOT NULL,
 		ore         REAL NOT NULL,
 		is_clear    INTEGER NOT NULL DEFAULT 0,
+		roads       INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (x, y)
+	)`,
+	// Construction jobs in progress, with when each finishes (Unix milliseconds).
+	`CREATE TABLE IF NOT EXISTS constructions (
+		x       INTEGER NOT NULL,
+		y       INTEGER NOT NULL,
+		done_at INTEGER NOT NULL,
 		PRIMARY KEY (x, y)
 	)`,
 }
+
+const staleDB = "delete world.db if an older version of the server created it"
 
 func OpenStore(path string) (*Store, error) {
 	// Pragmas in the DSN are applied to every connection the pool opens.
@@ -68,9 +79,9 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 		return 0, nil, false, err
 	}
 
-	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear FROM rooms`)
+	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear, roads FROM rooms`)
 	if err != nil {
-		return 0, nil, false, err
+		return 0, nil, false, fmt.Errorf("%w (%s)", err, staleDB)
 	}
 	defer rows.Close()
 
@@ -78,7 +89,7 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 	for rows.Next() {
 		var p Pos
 		var r Room
-		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear); err != nil {
+		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear, &r.Roads); err != nil {
 			return 0, nil, false, err
 		}
 		rooms[p] = &r
@@ -102,7 +113,7 @@ func (s *Store) CreateWorld(seed uint64, rooms map[Pos]*Room) error {
 		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear) VALUES (?, ?, ?, ?, ?)`,
 			p.X, p.Y, r.Temperature, r.Ore, r.IsClear)
 		if err != nil {
-			return fmt.Errorf("%w (delete world.db if an older version of the server created it)", err)
+			return fmt.Errorf("%w (%s)", err, staleDB)
 		}
 	}
 	return tx.Commit()
@@ -127,8 +138,29 @@ func (s *Store) LoadPlayers() (map[string]Pos, error) {
 	return players, rows.Err()
 }
 
-// Save writes one batch of dirty state in a single transaction.
-func (s *Store) Save(players map[string]Pos, cleared []Pos) error {
+// LoadConstructions returns when each room's construction job finishes.
+func (s *Store) LoadConstructions() (map[Pos]time.Time, error) {
+	rows, err := s.db.Query(`SELECT x, y, done_at FROM constructions`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	jobs := map[Pos]time.Time{}
+	for rows.Next() {
+		var p Pos
+		var doneAt int64
+		if err := rows.Scan(&p.X, &p.Y, &doneAt); err != nil {
+			return nil, err
+		}
+		jobs[p] = time.UnixMilli(doneAt)
+	}
+	return jobs, rows.Err()
+}
+
+// Save writes one batch of dirty state in a single transaction. A zero time
+// in constructions means the room's job is finished, so its row is deleted.
+func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[Pos]time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -142,8 +174,21 @@ func (s *Store) Save(players map[string]Pos, cleared []Pos) error {
 			return err
 		}
 	}
-	for _, p := range cleared {
-		if _, err := tx.Exec(`UPDATE rooms SET is_clear = 1 WHERE x = ? AND y = ?`, p.X, p.Y); err != nil {
+	for p, r := range rooms {
+		_, err := tx.Exec(`UPDATE rooms SET is_clear = ?, roads = ? WHERE x = ? AND y = ?`, r.IsClear, r.Roads, p.X, p.Y)
+		if err != nil {
+			return err
+		}
+	}
+	for p, doneAt := range constructions {
+		var err error
+		if doneAt.IsZero() {
+			_, err = tx.Exec(`DELETE FROM constructions WHERE x = ? AND y = ?`, p.X, p.Y)
+		} else {
+			_, err = tx.Exec(`INSERT OR REPLACE INTO constructions (x, y, done_at) VALUES (?, ?, ?)`,
+				p.X, p.Y, doneAt.UnixMilli())
+		}
+		if err != nil {
 			return err
 		}
 	}

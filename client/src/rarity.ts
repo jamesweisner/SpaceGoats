@@ -8,7 +8,7 @@ export const RARITY_COLORS = {
 
 export type Rarity = keyof typeof RARITY_COLORS
 
-const TIERS: Rarity[] = ['Common', 'Rare', 'Epic', 'Legendary']
+export const TIERS: Rarity[] = ['Common', 'Rare', 'Epic', 'Legendary']
 
 // rarityOf maps a value from 0 to 1 onto evenly spaced tiers:
 // 0–0.25 Common, 0.25–0.5 Rare, 0.5–0.75 Epic, 0.75–1 Legendary.

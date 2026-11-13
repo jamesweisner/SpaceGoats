@@ -56,20 +56,30 @@ function texture(terrain: Terrain, stroke: string): string {
   }
 }
 
-// A small pickaxe in the top-right corner, outlined so it shows up on ice.
-// Only Epic and Legendary ore is marked, so the notable rooms stand out.
-function pickaxe(rarity: Rarity): string {
-  if (rarity === 'Common' || rarity === 'Rare') return ''
-  const color = RARITY_COLORS[rarity]
-  const shape = 'M5 1 Q14 2 15 11 M10 6 L2 14'
-  return `<g transform="translate(44 3) scale(1.1)" fill="none" stroke-linecap="round">
-    <path d="${shape}" stroke="#222" stroke-width="4"/>
-    <path d="${shape}" stroke="${color}" stroke-width="2"/>
+const PICKAXE = 'M5 1 Q14 2 15 11 M10 6 L2 14'
+
+// A pickaxe in the given color, outlined so it shows up on ice. It spans about 17×17 units.
+function pickaxeShape(color: string): string {
+  return `<g fill="none" stroke-linecap="round">
+    <path d="${PICKAXE}" stroke="#222" stroke-width="4"/>
+    <path d="${PICKAXE}" stroke="${color}" stroke-width="2"/>
   </g>`
 }
 
+// A small pickaxe in the top-right corner of a room's image.
+// Only Epic and Legendary ore is marked, so the notable rooms stand out.
+function pickaxe(rarity: Rarity): string {
+  if (rarity === 'Common' || rarity === 'Rare') return ''
+  return `<g transform="translate(44 3) scale(1.1)">${pickaxeShape(RARITY_COLORS[rarity])}</g>`
+}
+
+// pickaxeSvg returns the pickaxe on its own, in any rarity's color, as an icon.
+export function pickaxeSvg(rarity: Rarity): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -1 17 17">${pickaxeShape(RARITY_COLORS[rarity])}</svg>`
+}
+
 // The properties that change how a room looks. Rooms with the same key share an image.
-function look(room: RoomInfo) {
+function look(room: Pick<RoomInfo, 'temperature' | 'ore'>) {
   const terrain = terrainOf(room.temperature)
   const { from, to } = BANDS[terrain]
   const within = Math.min(1, Math.max(0, (room.temperature - from) / (to - from)))
@@ -92,6 +102,21 @@ export function roomSvg(room: RoomInfo): string {
   return svg(terrain, shade, rarity)
 }
 
+// terrainSvg returns the terrain image for a temperature, without the ore marker.
+export function terrainSvg(temperature: number): string {
+  const { terrain, shade } = look({ temperature, ore: 0 })
+  return svg(terrain, shade, 'Common')
+}
+
+// terrainColor returns the terrain image color for text rendering to match the image.
+export function terrainColor(temperature: number): string {
+  const { terrain, shade } = look({ temperature, ore: 0 })
+  return hsl(shadeColor(terrain, shade)) // Ice is near-white, grass green, desert orange.
+}
+
+// svgUrl turns SVG markup into a URL for an <img> or Image.
+export const svgUrl = (markup: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup)
+
 const cache = new Map<string, HTMLImageElement>()
 
 // roomImage returns a room's image ready to draw on a canvas, or null while it
@@ -104,7 +129,7 @@ export function roomImage(room: RoomInfo, onLoad: () => void): HTMLImageElement 
   if (!img) {
     img = new Image()
     img.onload = onLoad
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(terrain, shade, rarity))
+    img.src = svgUrl(svg(terrain, shade, rarity))
     cache.set(key, img)
   }
   return img.complete && img.naturalWidth > 0 ? img : null
