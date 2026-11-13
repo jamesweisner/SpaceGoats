@@ -50,3 +50,9 @@ List the meaningful alternatives and briefly explain why they were not selected.
 ```
 
 Keep ADRs concise and focused. Avoid unnecessary metadata, lengthy explanations, and documenting implementation details that belong elsewhere.
+
+## Source control
+
+Let me worry about pushing and branching. Just make code changes on the current branch and commit only when instructed.
+
+Line endings are normalized to LF by `.gitattributes`. Don't check, convert, or comment on CRLF/LF.
