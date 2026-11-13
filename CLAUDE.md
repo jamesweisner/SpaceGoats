@@ -12,6 +12,15 @@ This project is primarily for my professional portfolio to demonstrate capabilit
 
 Please see `docs/index.md` for project specifications.
 
+## Checking changes
+
+- Server: `cd server && go vet . && go test .`
+- Client: `cd client && npm run build` (type-checks and builds)
+
+## Docs
+
+Describe rules and behavior in the docs, not tunable values. Point to where a value lives in code (e.g. "build times per level are in `buildTimes` in `server/world.go`") instead of copying it, so tuning doesn't require doc edits.
+
 ## Architecture Decision Records (ADRs)
 
 Keep implementations consistent with the established architecture decision.
