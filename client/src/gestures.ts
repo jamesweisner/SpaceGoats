@@ -1,7 +1,7 @@
 import type { Dir } from './net'
 
 const MIN_DISTANCE = 30 // CSS pixels a finger must travel before a touch counts as a swipe.
-const REPEAT_MS = 250 // Drag moves 4 rooms per second. Also how long a touch lasts before it becomes a drag.
+export const REPEAT_MS = 250 // Drag moves 4 rooms per second. Also how long a touch lasts before it becomes a drag.
 
 export interface GestureHandlers {
   move(dir: Dir): void

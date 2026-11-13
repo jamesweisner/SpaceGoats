@@ -31,6 +31,8 @@ The player moves their avatar one room at a time: north, south, east or west.
 | South     | S or ↓     |
 | East      | D or →     |
 
+Keys move at most 4 rooms per second, the same rate as a touch drag; holding a key moves at that rate. Quick taps are queued and played out at that rate, so none are lost.
+
 WASD keys are matched by physical position, so they work on non-QWERTY keyboard layouts too (for example ZQSD on AZERTY). Keys pressed with Ctrl, Alt or Cmd are ignored so browser shortcuts keep working.
 
 On touch screens, gestures on the Map View move the avatar in the cardinal direction closest to the gesture:

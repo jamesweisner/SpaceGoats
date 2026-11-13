@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import MapCanvas from './MapCanvas.vue'
 import RoomView from './RoomView.vue'
+import { REPEAT_MS } from './gestures'
 import { connect, newWorld, roomKey, type Dir } from './net'
 import { playerId } from './player'
 
@@ -17,16 +18,40 @@ const keys: Record<string, Dir> = {
   KeyW: 'n', KeyA: 'w', KeyS: 's', KeyD: 'e',
   ArrowUp: 'n', ArrowLeft: 'w', ArrowDown: 's', ArrowRight: 'e',
 }
+// Keys move at most 4 rooms per second, the same rate as a touch drag.
+// Taps that come sooner are queued and played out at that rate; held-key
+// repeats that come sooner are dropped, so letting go stops right away.
+let lastKeyMove = -Infinity
+let keyQueue: Dir[] = []
+let keyTimer: number | undefined
+
+function playKeyQueue() {
+  keyTimer = undefined
+  if (keyQueue.length === 0) return
+  const wait = lastKeyMove + REPEAT_MS - performance.now()
+  if (wait > 0) {
+    keyTimer = setTimeout(playKeyQueue, wait)
+    return
+  }
+  lastKeyMove = performance.now()
+  game.move(keyQueue.shift()!)
+  if (keyQueue.length > 0) keyTimer = setTimeout(playKeyQueue, REPEAT_MS)
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return // Leave browser shortcuts alone.
   const dir = keys[e.code]
-  if (dir) {
-    e.preventDefault()
-    game.move(dir)
-  }
+  if (!dir) return
+  e.preventDefault()
+  if (e.repeat && (keyQueue.length > 0 || performance.now() - lastKeyMove < REPEAT_MS)) return
+  keyQueue.push(dir)
+  if (keyTimer === undefined) playKeyQueue()
 }
 onMounted(() => window.addEventListener('keydown', onKey))
-onUnmounted(() => window.removeEventListener('keydown', onKey))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
+  clearTimeout(keyTimer)
+})
 </script>
 
 <template>
