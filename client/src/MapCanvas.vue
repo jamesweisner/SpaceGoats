@@ -139,7 +139,7 @@ function draw() {
   const inset = c * 0.12
   ctx.lineWidth = 1
   ctx.strokeStyle = UNEXPLORED
-  ctx.setLineDash([Math.max(1, c / 14), Math.max(1, c / 14)])
+  const dash = [Math.max(1, c / 14), Math.max(1, c / 14)]
   for (let y = midY - spanY; y <= midY + spanY; y++) {
     for (let x = midX - spanX; x <= midX + spanX; x++) {
       if (x * x + y * y > radius * radius) continue
@@ -149,11 +149,13 @@ function draw() {
         const img = roomImage(room, allLinks(rooms, x, y), onImageLoad)
         if (img) ctx.drawImage(img, left + gap, top + gap, c - 2 * gap, c - 2 * gap)
       } else {
+        // Dash only around the outline: Safari applies the canvas line dash to strokes inside SVG images.
+        ctx.setLineDash(dash)
         ctx.strokeRect(left + inset, top + inset, c - 2 * inset, c - 2 * inset)
+        ctx.setLineDash([])
       }
     }
   }
-  ctx.setLineDash([])
 
   // Other players: a light dot with a dark outline so it stands out on grass.
   const dot = Math.max(2, c * 0.12)
