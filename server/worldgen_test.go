@@ -27,14 +27,14 @@ func TestSameSeedSameWorld(t *testing.T) {
 	}
 }
 
-func TestOnlyCenterStartsWithRoads(t *testing.T) {
+func TestOnlyCenterStartsOnNetworks(t *testing.T) {
 	for p, r := range generateRooms(1) {
 		want := 0
 		if p == (Pos{}) {
 			want = 1
 		}
-		if r.Roads != want {
-			t.Fatalf("room %v roads %d, want %d", p, r.Roads, want)
+		if r.Roads != want || r.Power != want {
+			t.Fatalf("room %v roads %d power %d, want %d", p, r.Roads, r.Power, want)
 		}
 	}
 }

@@ -1,4 +1,5 @@
-import type { RoomInfo } from './net'
+import type { Network, RoomInfo } from './net'
+import { boltShape, powerLineColor } from './power'
 import { RARITY_COLORS, rarityOf, type Rarity } from './rarity'
 import { roadColor } from './roads'
 
@@ -98,6 +99,29 @@ function roadsShape(roads: number, links: string): string {
   </g>`
 }
 
+// Power lines run between the lightning bolts in neighboring rooms' top-left
+// corners, as gentle S-curves. Each curve is defined once, from the west or north
+// room's bolt to the east or south room's, and both rooms draw all of it; each
+// tile clips it to its own part, so the halves meet seamlessly at the shared edge.
+const POWER_LINES: Record<string, string> = {
+  e: 'M12 12 C33.3 2 54.7 22 76 12',
+  w: 'M-52 12 C-30.7 2 -9.3 22 12 12',
+  s: 'M12 12 C2 33.3 22 54.7 12 76',
+  n: 'M12 -52 C2 -30.7 22 -9.3 12 12',
+}
+
+function powerLines(power: number, links: string): string {
+  if (power <= 0 || !links) return ''
+  const d = [...links].map((dir) => POWER_LINES[dir]).join(' ')
+  return `<path d="${d}" fill="none" stroke="${powerLineColor(power)}" stroke-width="1.5"/>`
+}
+
+// A lightning bolt in the top-left corner, the same size as the pickaxe. Rooms without power show nothing.
+function bolt(power: number): string {
+  if (power <= 0) return ''
+  return `<g transform="translate(3 3) scale(1.1)">${boltShape(power)}</g>`
+}
+
 // The properties that change how a room looks. Rooms with the same key share an image.
 function look(room: Pick<RoomInfo, 'temperature' | 'ore'>) {
   const terrain = terrainOf(room.temperature)
@@ -106,22 +130,27 @@ function look(room: Pick<RoomInfo, 'temperature' | 'ore'>) {
   return { terrain, shade: Math.round(within * (SHADES - 1)), rarity: rarityOf(room.ore) }
 }
 
-function svg(terrain: Terrain, shade: number, rarity: Rarity, roads = 0, links = ''): string {
+// Network levels and the directions they lead, from allLinks(). Omitted for bare terrain.
+type Networks = { roads: number; power: number; links: Record<Network, string> }
+
+function svg(terrain: Terrain, shade: number, rarity: Rarity, net?: Networks): string {
   const base = shadeColor(terrain, shade)
   // Rendered at 128px so it stays sharp on high-DPI screens when zoomed in.
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
     <rect width="64" height="64" fill="${hsl(base)}"/>
     ${texture(terrain, hsl(base, 12))}
-    ${roadsShape(roads, links)}
+    ${net ? roadsShape(net.roads, net.links.roads) : ''}
+    ${net ? powerLines(net.power, net.links.power) : ''}
     ${pickaxe(rarity)}
+    ${net ? bolt(net.power) : ''}
   </svg>`
 }
 
 // roomSvg returns the SVG markup for a room's top-down image.
-// links are the directions its roads lead, from roadLinks().
-export function roomSvg(room: RoomInfo, links: string): string {
+// links are the directions its networks lead, from allLinks().
+export function roomSvg(room: RoomInfo, links: Record<Network, string>): string {
   const { terrain, shade, rarity } = look(room)
-  return svg(terrain, shade, rarity, room.roads, links)
+  return svg(terrain, shade, rarity, { roads: room.roads, power: room.power, links })
 }
 
 // terrainSvg returns the terrain image for a temperature, without the ore marker.
@@ -143,16 +172,16 @@ const cache = new Map<string, HTMLImageElement>()
 
 // roomImage returns a room's image ready to draw on a canvas, or null while it
 // is still loading; onLoad is called when it finishes so the caller can redraw.
-// links are the directions its roads lead, from roadLinks(). Images are cached
-// by everything that changes how they look: terrain, shade, rarity and roads.
-export function roomImage(room: RoomInfo, links: string, onLoad: () => void): HTMLImageElement | null {
+// links are the directions its networks lead, from allLinks(). Images are cached
+// by everything that changes how they look: terrain, shade, rarity, roads and power.
+export function roomImage(room: RoomInfo, links: Record<Network, string>, onLoad: () => void): HTMLImageElement | null {
   const { terrain, shade, rarity } = look(room)
-  const key = `${terrain}-${shade}-${rarity}-${room.roads}-${links}`
+  const key = `${terrain}-${shade}-${rarity}-${room.roads}-${links.roads}-${room.power}-${links.power}`
   let img = cache.get(key)
   if (!img) {
     img = new Image()
     img.onload = onLoad
-    img.src = svgUrl(svg(terrain, shade, rarity, room.roads, links))
+    img.src = svgUrl(svg(terrain, shade, rarity, { roads: room.roads, power: room.power, links }))
     cache.set(key, img)
   }
   return img.complete && img.naturalWidth > 0 ? img : null

@@ -13,9 +13,26 @@ const (
 	batchMaxAge    = 100 * time.Millisecond
 	eventQueueSize = 1024
 	clientSendSize = 64
-	roadsMax       = 4               // Maglev Superhighways.
 	buildTime      = 1 * time.Second // Hard-coded for now: every construction job takes this long.
 )
+
+// Network is a kind of infrastructure that rooms build in levels and that
+// spreads outward from the center room: roads or power.
+type Network string
+
+const (
+	Roads Network = "roads"
+	Power Network = "power"
+)
+
+// networkMax is each network's top level: Maglev Superhighways and high voltage.
+var networkMax = map[Network]int{Roads: 4, Power: 2}
+
+// job identifies a construction job: one network's upgrade in one room.
+type job struct {
+	Pos     Pos
+	Network Network
+}
 
 type Pos struct {
 	X int `json:"x"`
@@ -36,25 +53,27 @@ const (
 	EventJoin EventKind = iota
 	EventLeave
 	EventMove
-	EventUpgradeRoads // A player asked to upgrade a room's roads.
-	EventBuilt        // A construction timer went off.
+	EventUpgrade // A player asked to upgrade a room's roads or power.
+	EventBuilt   // A construction timer went off.
 )
 
 type Event struct {
-	Kind   EventKind
-	Client *Client
-	Dir    string // For EventMove: "n", "s", "e" or "w".
-	Pos    Pos    // For EventUpgradeRoads and EventBuilt: the room.
+	Kind    EventKind
+	Client  *Client
+	Dir     string  // For EventMove: "n", "s", "e" or "w".
+	Pos     Pos     // For EventUpgrade and EventBuilt: the room.
+	Network Network // For EventUpgrade and EventBuilt: what is being built.
 }
 
 // roomMsg is what players may see of a room. Only cleared rooms are sent.
 type roomMsg struct {
-	X            int     `json:"x"`
-	Y            int     `json:"y"`
-	Temperature  int     `json:"temperature"`
-	Ore          float64 `json:"ore"`
-	Roads        int     `json:"roads"`
-	Constructing bool    `json:"constructing"` // A road upgrade is under construction.
+	X            int       `json:"x"`
+	Y            int       `json:"y"`
+	Temperature  int       `json:"temperature"`
+	Ore          float64   `json:"ore"`
+	Roads        int       `json:"roads"`
+	Power        int       `json:"power"`
+	Constructing []Network `json:"constructing"` // Networks with an upgrade under construction.
 }
 
 // snapshotMsg is the full state a client needs, sent when it connects.
@@ -85,8 +104,8 @@ type World struct {
 	clients map[*Client]bool
 	online  map[string]int // Connected clients per player.
 
-	// Road upgrades under construction, by when they finish. One per room at a time.
-	constructions map[Pos]time.Time
+	// Upgrades under construction, by when they finish. One per network per room at a time.
+	constructions map[job]time.Time
 
 	// Changes made by the current batch.
 	dirtyPlayers map[string]bool  // To save.
@@ -138,8 +157,8 @@ func NewWorld(store *Store) (*World, error) {
 		buildTime:     buildTime,
 	}
 	// Restart the timers of jobs that were under construction. Overdue ones finish right away.
-	for p, doneAt := range constructions {
-		w.schedule(p, doneAt)
+	for j, doneAt := range constructions {
+		w.schedule(j, doneAt)
 	}
 	return w, nil
 }
@@ -192,12 +211,12 @@ func (w *World) apply(ev Event) {
 		if w.clients[ev.Client] {
 			w.move(ev.Client.PlayerID, ev.Dir)
 		}
-	case EventUpgradeRoads:
+	case EventUpgrade:
 		if w.clients[ev.Client] {
-			w.upgradeRoads(ev.Pos)
+			w.upgrade(ev.Pos, ev.Network)
 		}
 	case EventBuilt:
-		w.finishRoads(ev.Pos)
+		w.finish(job{ev.Pos, ev.Network})
 	}
 }
 
@@ -234,60 +253,67 @@ func (w *World) clear(p Pos) {
 	}
 }
 
-// upgradeRoads starts a job that raises a cleared room's roads by one level
-// when its timer goes off. A room builds one upgrade at a time.
-func (w *World) upgradeRoads(p Pos) bool {
+// upgrade starts a job that raises a cleared room's roads or power by one
+// level when its timer goes off. Each network in a room builds one upgrade at a time.
+func (w *World) upgrade(p Pos, n Network) bool {
 	r := w.rooms[p]
-	if r == nil || !r.IsClear || r.Roads >= w.roadLimit(p) {
+	if r == nil || !r.IsClear || *r.level(n) >= w.limit(p, n) {
 		return false
 	}
-	if _, busy := w.constructions[p]; busy {
+	j := job{p, n}
+	if _, busy := w.constructions[j]; busy {
 		return false
 	}
 	doneAt := time.Now().Add(w.buildTime)
-	w.constructions[p] = doneAt
+	w.constructions[j] = doneAt
 	w.dirtyRooms[p] = true
-	w.schedule(p, doneAt)
+	w.schedule(j, doneAt)
 	return true
 }
 
-// roadLimit is the highest level a room's roads may reach. The center room's
-// roads go up to roadsMax; every other room's may not exceed its best
-// neighbor's. So roads never outclass their path back to the center, and
-// there is one network with no islands.
-func (w *World) roadLimit(p Pos) int {
+// limit is the highest level a room's network may reach. The center room's
+// goes up to the network's top level; every other room's may not exceed its
+// best neighbor's. So a network never outclasses its path back to the center,
+// and each is a single network with no islands. Unknown networks are 0.
+func (w *World) limit(p Pos, n Network) int {
 	if p == (Pos{}) {
-		return roadsMax
+		return networkMax[n]
 	}
 	limit := 0
-	for _, n := range []Pos{{p.X, p.Y - 1}, {p.X, p.Y + 1}, {p.X + 1, p.Y}, {p.X - 1, p.Y}} {
-		if r := w.rooms[n]; r != nil {
-			limit = max(limit, r.Roads)
+	for _, q := range []Pos{{p.X, p.Y - 1}, {p.X, p.Y + 1}, {p.X + 1, p.Y}, {p.X - 1, p.Y}} {
+		if r := w.rooms[q]; r != nil {
+			limit = max(limit, *r.level(n))
 		}
 	}
-	return limit
+	return min(limit, networkMax[n])
 }
 
-// schedule queues an EventBuilt for the room when its job is due.
-func (w *World) schedule(p Pos, doneAt time.Time) {
+// schedule queues an EventBuilt for the job when it's due.
+func (w *World) schedule(j job, doneAt time.Time) {
 	time.AfterFunc(time.Until(doneAt), func() {
-		w.events <- Event{Kind: EventBuilt, Pos: p}
+		w.events <- Event{Kind: EventBuilt, Pos: j.Pos, Network: j.Network}
 	})
 }
 
-func (w *World) finishRoads(p Pos) {
-	if _, ok := w.constructions[p]; !ok {
+func (w *World) finish(j job) {
+	if _, ok := w.constructions[j]; !ok {
 		return
 	}
-	delete(w.constructions, p)
-	w.rooms[p].Roads++
-	w.dirtyRooms[p] = true
+	delete(w.constructions, j)
+	*w.rooms[j.Pos].level(j.Network)++
+	w.dirtyRooms[j.Pos] = true
 }
 
 func (w *World) roomMsg(p Pos) roomMsg {
 	r := w.rooms[p]
-	_, constructing := w.constructions[p]
-	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore, Roads: r.Roads, Constructing: constructing}
+	constructing := []Network{}
+	for _, n := range []Network{Roads, Power} {
+		if _, ok := w.constructions[job{p, n}]; ok {
+			constructing = append(constructing, n)
+		}
+	}
+	return roomMsg{X: p.X, Y: p.Y, Temperature: r.Temperature, Ore: r.Ore,
+		Roads: r.Roads, Power: r.Power, Constructing: constructing}
 }
 
 func (w *World) commit() {
@@ -297,10 +323,13 @@ func (w *World) commit() {
 			players[id] = w.players[id]
 		}
 		rooms := map[Pos]Room{}
-		constructions := map[Pos]time.Time{}
+		constructions := map[job]time.Time{}
 		for p := range w.dirtyRooms {
 			rooms[p] = *w.rooms[p]
-			constructions[p] = w.constructions[p] // Zero if the room has no job.
+			for _, n := range []Network{Roads, Power} {
+				j := job{p, n}
+				constructions[j] = w.constructions[j] // Zero if there is no job.
+			}
 		}
 		if err := w.store.Save(players, rooms, constructions); err != nil {
 			// Memory and disk would disagree. Exit and let a restart reload from disk.

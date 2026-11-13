@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch, watchPostEffect } from 'vue'
 import { roomKey, type Dir, type World } from './net'
 import { createGestures } from './gestures'
-import { roadLinks } from './roads'
+import { allLinks } from './network'
 import { roomImage } from './roomImage'
 
 const props = defineProps<{ world: World }>()
@@ -146,7 +146,7 @@ function draw() {
       const { left, top } = screen(x, y)
       const room = rooms.get(roomKey(x, y))
       if (room) {
-        const img = roomImage(room, roadLinks(rooms, x, y), onImageLoad)
+        const img = roomImage(room, allLinks(rooms, x, y), onImageLoad)
         if (img) ctx.drawImage(img, left + gap, top + gap, c - 2 * gap, c - 2 * gap)
       } else {
         ctx.strokeRect(left + inset, top + inset, c - 2 * inset, c - 2 * inset)

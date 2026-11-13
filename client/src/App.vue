@@ -5,7 +5,7 @@ import RoomView from './RoomView.vue'
 import { REPEAT_MS } from './gestures'
 import { connect, newWorld, roomKey, type Dir } from './net'
 import { playerId } from './player'
-import { roadLimit } from './roads'
+import { allLimits } from './network'
 
 const world = reactive(newWorld())
 const connected = ref(false)
@@ -62,8 +62,8 @@ onUnmounted(() => {
     <RoomView
       v-if="me && myRoom"
       :room="myRoom"
-      :road-limit="roadLimit(world.rooms, me.x, me.y)"
-      @upgrade-roads="game.upgradeRoads(me.x, me.y)" />
+      :limits="allLimits(world.rooms, me.x, me.y)"
+      @upgrade="(network) => game.upgrade(me!.x, me!.y, network)" />
     <p class="status">
       {{ connected ? 'Connected' : 'Disconnected, retrying…' }}
       <span v-if="me">· room ({{ me.x }}, {{ me.y }}) · {{ world.players.size }} online</span>

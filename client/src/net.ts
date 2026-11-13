@@ -1,4 +1,5 @@
 export type Dir = 'n' | 's' | 'e' | 'w'
+export type Network = 'roads' | 'power'
 
 export interface Pos {
   x: number
@@ -10,7 +11,8 @@ export interface RoomInfo {
   temperature: number // °F, 0 to 100.
   ore: number // Ore abundance, 0 to 1.
   roads: number // Road quality, 0 (none) to 4.
-  constructing: boolean // A road upgrade is under construction.
+  power: number // Power grid, 0 (disconnected) to 2 (high voltage).
+  constructing: Network[] // Networks with an upgrade under construction.
 }
 
 export interface World {
@@ -50,7 +52,7 @@ export function connect(playerId: string, world: World, onStatus: (connected: bo
   }
   return {
     move: (dir: Dir) => send({ type: 'move', dir }),
-    upgradeRoads: (x: number, y: number) => send({ type: 'upgradeRoads', x, y }),
+    upgrade: (x: number, y: number, network: Network) => send({ type: 'upgrade', network, x, y }),
   }
 }
 
@@ -71,7 +73,8 @@ function apply(world: World, msg: any) {
       temperature: r.temperature,
       ore: r.ore,
       roads: r.roads,
-      constructing: r.constructing,
+      power: r.power,
+      constructing: r.constructing ?? [],
     })
   }
 }

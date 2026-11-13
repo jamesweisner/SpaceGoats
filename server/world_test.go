@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -158,7 +159,7 @@ func TestMultiplayerUpdates(t *testing.T) {
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
 		recv(t, c, &up)
-		if up.Players["a"] != (Pos{0, 1}) || len(up.Rooms) != 1 || up.Rooms[0] != w.roomMsg(Pos{0, 1}) {
+		if up.Players["a"] != (Pos{0, 1}) || len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0], w.roomMsg(Pos{0, 1})) {
 			t.Fatalf("client %s got %+v", c.PlayerID, up)
 		}
 	}
@@ -226,12 +227,12 @@ func TestSnapshotHidesUnexploredRooms(t *testing.T) {
 	w.runBatch()
 	var s snapshotMsg
 	recv(t, c, &s)
-	if len(s.Rooms) != 1 || s.Rooms[0] != w.roomMsg(Pos{0, 0}) {
+	if len(s.Rooms) != 1 || !reflect.DeepEqual(s.Rooms[0], w.roomMsg(Pos{0, 0})) {
 		t.Fatalf("snapshot rooms %+v, want only the start room", s.Rooms)
 	}
 }
 
-func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
+func TestUpgradeSyncsAllClients(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
 	w.buildTime = 10 * time.Millisecond
 	a, b := newClient("a"), newClient("b")
@@ -239,83 +240,108 @@ func TestUpgradeRoadsSyncsAllClients(t *testing.T) {
 	join(t, w, b)
 	<-a.send // Update from b joining.
 
-	// Starting the job: everyone sees the room under construction.
-	w.events <- Event{Kind: EventUpgradeRoads, Client: a, Pos: Pos{}}
+	// Starting both jobs in one batch: everyone sees the room under construction.
+	w.events <- Event{Kind: EventUpgrade, Client: a, Pos: Pos{}, Network: Roads}
+	w.events <- Event{Kind: EventUpgrade, Client: b, Pos: Pos{}, Network: Power}
 	w.runBatch()
 	want := w.roomMsg(Pos{})
-	if !want.Constructing || want.Roads != 1 {
-		t.Fatalf("room %+v, want constructing with the starting roads", want)
+	if !reflect.DeepEqual(want.Constructing, []Network{Roads, Power}) || want.Roads != 1 || want.Power != 1 {
+		t.Fatalf("room %+v, want both constructing at the starting levels", want)
 	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
 		recv(t, c, &up)
-		if len(up.Rooms) != 1 || up.Rooms[0] != want {
+		if len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0], want) {
 			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
 		}
 	}
-	if w.upgradeRoads(Pos{}) {
-		t.Fatal("started a second job in a room already under construction")
+	if w.upgrade(Pos{}, Roads) || w.upgrade(Pos{}, Power) {
+		t.Fatal("started a second job for a network already under construction")
 	}
 
-	// The timer goes off: everyone sees the finished roads.
-	w.runBatch()
+	// The timers go off: everyone sees the finished roads and power.
+	for w.roomMsg(Pos{}).Power != 2 || w.roomMsg(Pos{}).Roads != 2 {
+		w.runBatch()
+	}
 	want = w.roomMsg(Pos{})
-	if want.Constructing || want.Roads != 2 {
-		t.Fatalf("room %+v, want 2 road levels and not constructing", want)
+	if len(want.Constructing) != 0 {
+		t.Fatalf("room %+v, want nothing constructing", want)
 	}
 	for _, c := range []*Client{a, b} {
 		var up updateMsg
-		recv(t, c, &up)
-		if len(up.Rooms) != 1 || up.Rooms[0] != want {
+		for len(c.send) > 0 {
+			recv(t, c, &up) // The last update has the finished room.
+		}
+		if len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0], want) {
 			t.Fatalf("client %s got %+v, want %+v", c.PlayerID, up, want)
 		}
 	}
 }
 
-func TestUpgradeRoadsRejected(t *testing.T) {
+func TestUpgradeRejected(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
 	w.buildTime = time.Hour
 	join(t, w, newClient("a"))
-	if w.upgradeRoads(Pos{1, 0}) {
-		t.Fatal("upgraded an unexplored room")
+	for _, n := range []Network{Roads, Power} {
+		if w.upgrade(Pos{1, 0}, n) {
+			t.Fatalf("upgraded %s in an unexplored room", n)
+		}
+		if w.upgrade(Pos{worldRadius + 1, 0}, n) {
+			t.Fatalf("upgraded %s in a room outside the world", n)
+		}
+		*w.rooms[Pos{}].level(n) = networkMax[n]
+		if w.upgrade(Pos{}, n) {
+			t.Fatalf("upgraded %s past the top level", n)
+		}
 	}
-	if w.upgradeRoads(Pos{worldRadius + 1, 0}) {
-		t.Fatal("upgraded a room outside the world")
-	}
-	w.rooms[Pos{}].Roads = roadsMax
-	if w.upgradeRoads(Pos{}) {
-		t.Fatal("upgraded roads past the top level")
+	if w.upgrade(Pos{}, "water") {
+		t.Fatal("upgraded an unknown network")
 	}
 }
 
-func TestRoadsStayConnected(t *testing.T) {
+func TestNetworksStayConnected(t *testing.T) {
+	for _, n := range []Network{Roads, Power} {
+		w := newTestWorld(t, tempDB(t))
+		w.buildTime = time.Hour
+		join(t, w, newClient("a"))
+		w.move("a", "e")
+		w.move("a", "e") // Clears (1,0) and (2,0); only the center is on the network.
+		if w.upgrade(Pos{2, 0}, n) {
+			t.Fatalf("%s: upgraded a room with no adjacent network", n)
+		}
+		if !w.upgrade(Pos{1, 0}, n) {
+			t.Fatalf("%s: could not upgrade a room next to the center", n)
+		}
+		w.finish(job{Pos{1, 0}, n})
+		if w.upgrade(Pos{1, 0}, n) {
+			t.Fatalf("%s: upgraded past the best neighbor's level", n)
+		}
+		if !w.upgrade(Pos{2, 0}, n) {
+			t.Fatalf("%s: could not extend the network", n)
+		}
+		w.finish(job{Pos{2, 0}, n})
+		// The center has no limit, and lets its neighbor follow.
+		if !w.upgrade(Pos{}, n) {
+			t.Fatalf("%s: could not upgrade the center", n)
+		}
+		w.finish(job{Pos{}, n})
+		if !w.upgrade(Pos{1, 0}, n) {
+			t.Fatalf("%s: could not upgrade a room next to a better network", n)
+		}
+	}
+}
+
+func TestNetworksAreIndependent(t *testing.T) {
 	w := newTestWorld(t, tempDB(t))
 	w.buildTime = time.Hour
-	c := newClient("a")
-	join(t, w, c)
+	join(t, w, newClient("a"))
 	w.move("a", "e")
-	w.move("a", "e") // Clears (1,0) and (2,0); only the center has roads.
-	if w.upgradeRoads(Pos{2, 0}) {
-		t.Fatal("upgraded a room with no adjacent roads")
+	w.rooms[Pos{}].Power = 0
+	if w.upgrade(Pos{1, 0}, Power) {
+		t.Fatal("power followed the road network")
 	}
-	if !w.upgradeRoads(Pos{1, 0}) {
-		t.Fatal("could not upgrade a room next to the center")
-	}
-	w.finishRoads(Pos{1, 0})
-	if w.upgradeRoads(Pos{1, 0}) {
-		t.Fatal("upgraded roads past the best neighbor's")
-	}
-	if !w.upgradeRoads(Pos{2, 0}) {
-		t.Fatal("could not extend the road network")
-	}
-	w.finishRoads(Pos{2, 0})
-	// The center has no limit, and lets its neighbor follow.
-	if !w.upgradeRoads(Pos{}) {
-		t.Fatal("could not upgrade the center")
-	}
-	w.finishRoads(Pos{})
-	if !w.upgradeRoads(Pos{1, 0}) {
-		t.Fatal("could not upgrade a room next to better roads")
+	if !w.upgrade(Pos{1, 0}, Roads) {
+		t.Fatal("roads blocked by the power grid")
 	}
 }
 
@@ -326,16 +352,20 @@ func TestConstructionPersistsAcrossRestart(t *testing.T) {
 	c := newClient("a")
 	join(t, w, c)
 	w.rooms[Pos{}].Roads = 2
-	w.events <- Event{Kind: EventUpgradeRoads, Client: c, Pos: Pos{}}
+	w.events <- Event{Kind: EventUpgrade, Client: c, Pos: Pos{}, Network: Power}
 	w.runBatch()
-	doneAt := w.constructions[Pos{}]
+	j := job{Pos{}, Power}
+	doneAt := w.constructions[j]
 	w.store.Close()
 
 	w = newTestWorld(t, path)
 	if got := w.rooms[Pos{}].Roads; got != 2 {
 		t.Fatalf("reloaded roads %d, want 2", got)
 	}
-	if got, ok := w.constructions[Pos{}]; !ok || got.UnixMilli() != doneAt.UnixMilli() {
+	if got, ok := w.constructions[j]; !ok || got.UnixMilli() != doneAt.UnixMilli() {
 		t.Fatalf("reloaded construction %v (found %v), want %v", got, ok, doneAt)
+	}
+	if _, ok := w.constructions[job{Pos{}, Roads}]; ok {
+		t.Fatal("reloaded a roads job that was never started")
 	}
 }

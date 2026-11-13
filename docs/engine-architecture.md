@@ -4,7 +4,7 @@
 
 Player commands arrive via websocket and are sent to the event queue as they come in. Timers that go off also push to the event queue. A single game thread per world processes these queued events. This game thread keep an outbox for messages to clients and sends them once a persistence layer batch is cut.
 
-A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads and construction). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
+A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads, power and construction). A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
 
 ## Persistence Layer
 
@@ -55,6 +55,7 @@ The game world consists of MUD-style "rooms" on a grid. Each game world is rough
 - `temperature`: °F from 0 to 100. Determines terrain: below 32°F is ice, 32–80°F is grass, above 80°F is desert.
 - `ore`: ore abundance from 0 to 1.
 - `roads`: quality of all roads in the room, 0 (none) to 4 (Maglev Superhighways). World generation gives the center room 1 and every other room 0.
+- `power`: the room's power grid, 0 (disconnected), 1 (low voltage) or 2 (high voltage). World generation gives the center room 1 and every other room 0.
 
 A room's properties are only sent to clients once the room is cleared.
 
@@ -68,4 +69,4 @@ A room's properties are only sent to clients once the room is cleared.
 
 ## Construction
 
-A player can upgrade a cleared room's roads by one level The center room's roads can be upgraded freely; any other room's roads may not exceed the best roads among its four neighbors. So roads never outclass their path back to the center, and the road network stays a single network grown from the center with no islands. This starts a construction job, saved in the `constructions` table with the time it finishes, and sets a timer that queues an event on the game thread when it's due. For now every job takes 1 second and a room builds one job at a time. When the server restarts, it restarts the timers of saved jobs; overdue ones finish right away. Clients see a room's `constructing` flag and `roads` in room updates.
+Roads and power are separate networks with the same rules. A player can upgrade a cleared room's roads or power by one level. The center room's networks can be upgraded freely; elsewhere a network's level may not exceed the best level of that network among the room's four neighbors. So a network never outclasses its path back to the center, and each stays a single network grown from the center with no islands. An upgrade starts a construction job, saved in the `constructions` table with its network and the time it finishes, and sets a timer that queues an event on the game thread when it's due. For now every job takes 1 second, and each network in a room builds one job at a time, so a room can build roads and power at once. When the server restarts, it restarts the timers of saved jobs; overdue ones finish right away. Clients see a room's `roads`, `power` and `constructing` (the networks under construction) in room updates.

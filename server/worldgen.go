@@ -11,7 +11,16 @@ type Room struct {
 	Temperature int     // °F, 0 to 100.
 	Ore         float64 // Ore abundance, 0 to 1 in unspecified units.
 	IsClear     bool
-	Roads       int // Road quality, 0 (none) to roadsMax. Only the center room starts with roads.
+	Roads       int // Road quality, 0 (none) to networkMax[Roads]. Only the center room starts with roads.
+	Power       int // Power grid, 0 (disconnected) to networkMax[Power]. Only the center room starts with power.
+}
+
+// level points at the room's level in a network.
+func (r *Room) level(n Network) *int {
+	if n == Power {
+		return &r.Power
+	}
+	return &r.Roads
 }
 
 const (
@@ -43,8 +52,9 @@ func generateRooms(seed uint64) map[Pos]*Room {
 			}
 		}
 	}
-	// The one road network grows outward from the center room.
+	// The one road network and the one power grid grow outward from the center room.
 	rooms[Pos{}].Roads = 1
+	rooms[Pos{}].Power = 1
 	return rooms
 }
 

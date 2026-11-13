@@ -1,15 +1,36 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { RoomInfo } from './net'
+import type { Network, RoomInfo } from './net'
+import { NETWORKS, NETWORK_MAX } from './network'
+import { POWER_NAMES, powerColor, powerSvg } from './power'
 import { RARITY_COLORS, rarityOf } from './rarity'
-import { MAX_ROADS, ROAD_NAMES, roadColor, roadSvg } from './roads'
+import { ROAD_NAMES, roadColor, roadSvg } from './roads'
 import { pickaxeSvg, svgUrl, terrainOf, terrainSvg, terrainColor, type Terrain } from './roomImage'
 
-// roadLimit: the highest level this room's roads may reach, from roadLimit().
-const props = defineProps<{ room: RoomInfo; roadLimit: number }>()
-const emit = defineEmits<{ upgradeRoads: [] }>()
+// limits: the highest level each of this room's networks may reach, from allLimits().
+const props = defineProps<{ room: RoomInfo; limits: Record<Network, number> }>()
+const emit = defineEmits<{ upgrade: [network: Network] }>()
 
-const UPGRADE_LABELS = ['Upgrade', 'Under Construction...', 'No adjacent roads', 'Upgrade adjacent roads first']
+// How each network's Build line looks, and its Upgrade button's labels.
+const LINES: Record<Network, {
+  names: string[]
+  icon: (level: number) => string
+  color: (level: number) => string
+  labels: string[] // Upgrade, under construction, nothing adjacent, adjacent rooms behind.
+}> = {
+  roads: {
+    names: ROAD_NAMES,
+    icon: roadSvg,
+    color: roadColor,
+    labels: ['Upgrade', 'Under Construction...', 'No adjacent roads', 'Upgrade adjacent roads first'],
+  },
+  power: {
+    names: POWER_NAMES,
+    icon: powerSvg,
+    color: powerColor,
+    labels: ['Upgrade', 'Under Construction...', 'No adjacent power', 'Upgrade adjacent power first'],
+  },
+}
 
 const TERRAIN_NAMES: Record<Terrain, string> = { ice: 'ice', grass: 'grassland', desert: 'desert' }
 // Ore abundance runs from 0 to 1; shown to players as 0 to 1,000 parts per million.
@@ -18,13 +39,14 @@ const PPM_PER_UNIT = 1000
 const terrain = computed(() => terrainOf(props.room.temperature))
 const oreRarity = computed(() => rarityOf(props.room.ore))
 const ppm = computed(() => Math.round(props.room.ore * PPM_PER_UNIT).toLocaleString())
-// What the Upgrade button says: why it is disabled, if it is.
-const upgradeLabel = computed(() => {
-  if (props.room.constructing) return 'Under Construction...'
-  if (props.roadLimit === 0) return 'No adjacent roads'
-  if (props.room.roads >= props.roadLimit) return 'Upgrade adjacent roads first'
-  return 'Upgrade'
-})
+// What a network's Upgrade button says: why it is disabled, if it is.
+function upgradeLabel(n: Network): string {
+  const [upgrade, constructing, none, behind] = LINES[n].labels
+  if (props.room.constructing.includes(n)) return constructing
+  if (props.limits[n] === 0) return none
+  if (props.room[n] >= props.limits[n]) return behind
+  return upgrade
+}
 </script>
 
 <template>
@@ -40,19 +62,19 @@ const upgradeLabel = computed(() => {
     </div>
 
     <h2>Buildings</h2>
-    <div class="item">
-      <img :src="svgUrl(roadSvg(room.roads))" alt="" />
-      <span  :style="{ color: room.roads > 0 ? roadColor(room.roads) : undefined }">{{ ROAD_NAMES[room.roads] }}</span>
-      <span class="spinner" :class="{ idle: !room.constructing }" aria-hidden="true" />
+    <div v-for="n in NETWORKS" :key="n" class="item">
+      <img :src="svgUrl(LINES[n].icon(room[n]))" alt="" />
+      <span :style="{ color: room[n] > 0 ? LINES[n].color(room[n]) : undefined }">{{ LINES[n].names[room[n]] }}</span>
+      <span class="spinner" :class="{ idle: !room.constructing.includes(n) }" aria-hidden="true" />
       <!-- Hidden once fully upgraded. -->
       <button
-        v-if="room.roads < MAX_ROADS"
+        v-if="room[n] < NETWORK_MAX[n]"
         class="upgrade"
-        :disabled="upgradeLabel !== 'Upgrade'"
-        @click="emit('upgradeRoads')"
+        :disabled="upgradeLabel(n) !== LINES[n].labels[0]"
+        @click="emit('upgrade', n)"
       >
         <!-- All labels share one grid cell, so the button is always as wide as the longest. -->
-        <span v-for="label in UPGRADE_LABELS" :key="label" :class="{ idle: label !== upgradeLabel }">{{ label }}</span>
+        <span v-for="label in LINES[n].labels" :key="label" :class="{ idle: label !== upgradeLabel(n) }">{{ label }}</span>
       </button>
     </div>
   </section>

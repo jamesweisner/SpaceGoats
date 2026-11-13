@@ -66,10 +66,11 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 
 	for {
 		var cmd struct {
-			Type string `json:"type"`
-			Dir  string `json:"dir"`
-			X    int    `json:"x"`
-			Y    int    `json:"y"`
+			Type    string  `json:"type"`
+			Dir     string  `json:"dir"`
+			Network Network `json:"network"`
+			X       int     `json:"x"`
+			Y       int     `json:"y"`
 		}
 		if err := wsjson.Read(ctx, conn, &cmd); err != nil {
 			return
@@ -77,8 +78,10 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 		switch cmd.Type {
 		case "move":
 			world.events <- Event{Kind: EventMove, Client: c, Dir: cmd.Dir}
-		case "upgradeRoads":
-			world.events <- Event{Kind: EventUpgradeRoads, Client: c, Pos: Pos{cmd.X, cmd.Y}}
+		case "upgrade":
+			if _, ok := networkMax[cmd.Network]; ok {
+				world.events <- Event{Kind: EventUpgrade, Client: c, Pos: Pos{cmd.X, cmd.Y}, Network: cmd.Network}
+			}
 		}
 	}
 }
