@@ -208,7 +208,7 @@ func TestStatePersistsAcrossRestart(t *testing.T) {
 	}
 	cleared := 0
 	for p, r := range w.rooms {
-		if *r != *before[p] {
+		if !reflect.DeepEqual(*r, *before[p]) {
 			t.Fatalf("room %v reloaded as %+v, want %+v", p, *r, *before[p])
 		}
 		if r.IsClear {
@@ -367,5 +367,79 @@ func TestConstructionPersistsAcrossRestart(t *testing.T) {
 	}
 	if _, ok := w.constructions[job{Pos{}, Roads}]; ok {
 		t.Fatal("reloaded a roads job that was never started")
+	}
+}
+
+// stash puts discoverables in a room, replacing what generation put there.
+func stash(w *World, p Pos, names ...string) {
+	w.rooms[p].Discoverables = names
+}
+
+func TestCollectSyncsAllClients(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	a, b := newClient("a"), newClient("b")
+	join(t, w, a)
+	join(t, w, b)
+	<-a.send // Update from b joining.
+	stash(w, Pos{}, "Clover", "Gas Mask", "Clover")
+
+	w.events <- Event{Kind: EventCollect, Client: a, Name: "Clover"}
+	w.runBatch()
+	for _, c := range []*Client{a, b} {
+		var up updateMsg
+		recv(t, c, &up)
+		if len(up.Rooms) != 1 || !reflect.DeepEqual(up.Rooms[0].Discoverables, []string{"Gas Mask", "Clover"}) {
+			t.Fatalf("client %s got rooms %+v, want one Clover gone", c.PlayerID, up.Rooms)
+		}
+		if len(up.Discoveries) != len(discoverables) {
+			t.Fatalf("client %s got %d discoveries, want %d", c.PlayerID, len(up.Discoveries), len(discoverables))
+		}
+		for _, d := range up.Discoveries {
+			want := 0
+			if d.Name == "Clover" {
+				want = 1
+			}
+			if d.Found != want || d.Remaining != discoverableCopies-want {
+				t.Fatalf("client %s got %+v, want %d found", c.PlayerID, d, want)
+			}
+		}
+	}
+}
+
+func TestCollectRejected(t *testing.T) {
+	w := newTestWorld(t, tempDB(t))
+	join(t, w, newClient("a"))
+	stash(w, Pos{}, "Clover")
+	stash(w, Pos{1, 0}, "Gas Mask")
+	if w.collect("a", "Gas Mask") {
+		t.Fatal("collected from a room the player is not in")
+	}
+	if !w.collect("a", "Clover") {
+		t.Fatal("could not collect from the player's room")
+	}
+	if w.collect("a", "Clover") {
+		t.Fatal("collected the same discoverable twice")
+	}
+	if w.discovered["Clover"] != 1 || w.discovered["Gas Mask"] != 0 {
+		t.Fatalf("discovered %v, want one Clover", w.discovered)
+	}
+}
+
+func TestDiscoveriesPersistAcrossRestart(t *testing.T) {
+	path := tempDB(t)
+	w := newTestWorld(t, path)
+	c := newClient("a")
+	join(t, w, c)
+	stash(w, Pos{}, "Goatnip", "Weed Eater")
+	w.events <- Event{Kind: EventCollect, Client: c, Name: "Goatnip"}
+	w.runBatch()
+	w.store.Close()
+
+	w = newTestWorld(t, path)
+	if got := w.rooms[Pos{}].Discoverables; !reflect.DeepEqual(got, []string{"Weed Eater"}) {
+		t.Fatalf("reloaded room discoverables %v, want [Weed Eater]", got)
+	}
+	if w.discovered["Goatnip"] != 1 || len(w.discovered) != 1 {
+		t.Fatalf("reloaded discovered %v, want one Goatnip", w.discovered)
 	}
 }

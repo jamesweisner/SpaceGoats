@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import type { Network, RoomInfo } from './net'
+import type { Discovery, Network, RoomInfo } from './net'
+import { discoverableSvg } from './discoverables'
 import { NETWORKS, NETWORK_MAX } from './network'
 import { POWER_NAMES, powerColor, powerSvg } from './power'
 import { RARITY_COLORS, rarityOf } from './rarity'
@@ -8,8 +9,11 @@ import { ROAD_NAMES, roadColor, roadSvg } from './roads'
 import { pickaxeSvg, svgUrl, terrainOf, terrainSvg, terrainColor, type Terrain } from './roomImage'
 
 // limits: the highest level each of this room's networks may reach, from allLimits().
-const props = defineProps<{ room: RoomInfo; limits: Record<Network, number> }>()
-const emit = defineEmits<{ upgrade: [network: Network] }>()
+// discoveries: the world's discoverables, for what kind each one in the room is.
+const props = defineProps<{ room: RoomInfo; limits: Record<Network, number>; discoveries: Discovery[] }>()
+const emit = defineEmits<{ upgrade: [network: Network]; collect: [name: string] }>()
+
+const kindOf = computed(() => new Map(props.discoveries.map((d) => [d.name, d.kind])))
 
 // How each network's Build line looks, and its Upgrade button's labels.
 const LINES: Record<Network, {
@@ -98,16 +102,16 @@ function upgradeLabel(n: Network): string {
       <span :style="{ color: RARITY_COLORS[oreRarity] }">{{ ppm }} PPM</span>
     </div>
 
-    <h2>Buildings</h2>
-    <!-- One grid shared by every building line, so all the Upgrade buttons are as wide as the widest. -->
-    <div class="buildings">
+    <!-- One grid shared by every building and discoverable line, so all their buttons are as wide as the widest. -->
+    <div class="actions">
+      <h2>Buildings</h2>
       <div v-for="n in NETWORKS" :key="n" class="item">
         <img :src="svgUrl(LINES[n].icon(room[n]))" alt="" />
         <span :style="{ color: room[n] > 0 ? LINES[n].color(room[n]) : undefined }">{{ LINES[n].names[room[n]] }}</span>
         <!-- Hidden once fully upgraded. -->
         <button
           v-if="room[n] < NETWORK_MAX[n]"
-          class="upgrade"
+          class="action"
           :disabled="upgradeLabel(n) !== LINES[n].labels[0]"
           @click="emit('upgrade', n)"
         >
@@ -124,6 +128,14 @@ function upgradeLabel(n: Network): string {
           <span>{{ upgradeLabel(n) }}</span>
         </button>
       </div>
+
+      <h2>Discoverables</h2>
+      <div v-for="(name, i) in room.discoverables" :key="`${i}:${name}`" class="item">
+        <img :src="svgUrl(discoverableSvg(kindOf.get(name) ?? 'tech'))" alt="" />
+        <span>{{ name }}</span>
+        <button class="action" @click="emit('collect', name)"><span>Collect</span></button>
+      </div>
+      <p v-if="room.discoverables.length === 0" class="none">Nothing left to discover here</p>
     </div>
   </section>
 </template>
@@ -161,22 +173,30 @@ img {
 .value {
   flex: 1;
 }
-/* Icon, name and Upgrade button columns, shared by each building line through subgrid. */
-.buildings {
+/* Icon, name and button columns, shared by each building and discoverable line through subgrid. */
+.actions {
   display: grid;
   grid-template-columns: auto 1fr auto;
   column-gap: 10px;
 }
-.buildings > .item {
+.actions > h2,
+.actions > .none {
+  grid-column: 1 / -1;
+}
+.actions > .item {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
+}
+.none {
+  margin: 4px 0;
+  color: #777;
 }
 /* Hidden but still taking up space, so the button's width doesn't change with its label. */
 .idle {
   visibility: hidden;
 }
-.upgrade {
+.action {
   position: relative;
   isolation: isolate; /* Keeps the progress bar behind the label but in front of the background. */
   overflow: hidden;
@@ -192,20 +212,20 @@ img {
   border-radius: 4px;
   cursor: pointer;
 }
-.upgrade > span:not(.progress) {
+.action > span:not(.progress) {
   grid-area: 1 / 1;
 }
 /* No grid area, so it is positioned against the whole button rather than the label's grid cell. */
-.upgrade > .progress {
+.action > .progress {
   position: absolute;
   inset: 0 auto 0 0;
   z-index: -1;
   background: #444;
 }
-.upgrade:hover:not(:disabled) {
+.action:hover:not(:disabled) {
   background: #363636;
 }
-.upgrade:disabled {
+.action:disabled {
   color: #777;
   cursor: default;
 }
@@ -214,7 +234,7 @@ img {
   .item {
     font-size: 14px;
   }
-  .upgrade {
+  .action {
     font-size: 12px;
   }
 }

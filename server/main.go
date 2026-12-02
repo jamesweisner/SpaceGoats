@@ -69,6 +69,7 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 			Type    string  `json:"type"`
 			Dir     string  `json:"dir"`
 			Network Network `json:"network"`
+			Name    string  `json:"name"`
 			X       int     `json:"x"`
 			Y       int     `json:"y"`
 		}
@@ -81,6 +82,11 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 		case "upgrade":
 			if _, ok := networkMax[cmd.Network]; ok {
 				world.events <- Event{Kind: EventUpgrade, Client: c, Pos: Pos{cmd.X, cmd.Y}, Network: cmd.Network}
+			}
+		case "collect":
+			// Always from the room the player is in, so the server ignores any position sent.
+			if isDiscoverable(cmd.Name) {
+				world.events <- Event{Kind: EventCollect, Client: c, Name: cmd.Name}
 			}
 		}
 	}

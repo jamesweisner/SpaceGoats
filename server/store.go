@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -32,7 +33,13 @@ var schema = []string{
 		is_clear    INTEGER NOT NULL DEFAULT 0,
 		roads       INTEGER NOT NULL DEFAULT 0,
 		power       INTEGER NOT NULL DEFAULT 0,
+		discoverables TEXT NOT NULL, -- JSON array of the names not yet collected.
 		PRIMARY KEY (x, y)
+	)`,
+	// How many of each discoverable players have collected in this world.
+	`CREATE TABLE IF NOT EXISTS discovered (
+		name  TEXT PRIMARY KEY,
+		found INTEGER NOT NULL
 	)`,
 	// Construction jobs in progress, one per network ("roads" or "power") per
 	// room, with when each started and finishes (Unix milliseconds).
@@ -83,7 +90,7 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 		return 0, nil, false, err
 	}
 
-	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear, roads, power FROM rooms`)
+	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear, roads, power, discoverables FROM rooms`)
 	if err != nil {
 		return 0, nil, false, fmt.Errorf("%w (%s)", err, staleDB)
 	}
@@ -93,7 +100,11 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 	for rows.Next() {
 		var p Pos
 		var r Room
-		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear, &r.Roads, &r.Power); err != nil {
+		var found string
+		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear, &r.Roads, &r.Power, &found); err != nil {
+			return 0, nil, false, err
+		}
+		if err := json.Unmarshal([]byte(found), &r.Discoverables); err != nil {
 			return 0, nil, false, err
 		}
 		rooms[p] = &r
@@ -114,8 +125,9 @@ func (s *Store) CreateWorld(seed uint64, rooms map[Pos]*Room) error {
 		return err
 	}
 	for p, r := range rooms {
-		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear, roads, power) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			p.X, p.Y, r.Temperature, r.Ore, r.IsClear, r.Roads, r.Power)
+		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear, roads, power, discoverables)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.X, p.Y, r.Temperature, r.Ore, r.IsClear, r.Roads, r.Power, string(mustMarshal(r.Discoverables)))
 		if err != nil {
 			return fmt.Errorf("%w (%s)", err, staleDB)
 		}
@@ -142,6 +154,26 @@ func (s *Store) LoadPlayers() (map[string]Pos, error) {
 	return players, rows.Err()
 }
 
+// LoadDiscovered returns how many of each discoverable players have collected.
+func (s *Store) LoadDiscovered() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT name, found FROM discovered`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	discovered := map[string]int{}
+	for rows.Next() {
+		var name string
+		var found int
+		if err := rows.Scan(&name, &found); err != nil {
+			return nil, err
+		}
+		discovered[name] = found
+	}
+	return discovered, rows.Err()
+}
+
 // LoadConstructions returns when each construction job started and finishes.
 func (s *Store) LoadConstructions() (map[job]construction, error) {
 	rows, err := s.db.Query(`SELECT x, y, network, started_at, done_at FROM constructions`)
@@ -163,8 +195,9 @@ func (s *Store) LoadConstructions() (map[job]construction, error) {
 }
 
 // Save writes one batch of dirty state in a single transaction. A zero
-// construction means there is no job, so its row is deleted.
-func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[job]construction) error {
+// construction means there is no job, so its row is deleted. discovered
+// holds only the counts that changed.
+func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[job]construction, discovered map[string]int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -179,8 +212,15 @@ func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions m
 		}
 	}
 	for p, r := range rooms {
-		_, err := tx.Exec(`UPDATE rooms SET is_clear = ?, roads = ?, power = ? WHERE x = ? AND y = ?`,
-			r.IsClear, r.Roads, r.Power, p.X, p.Y)
+		_, err := tx.Exec(`UPDATE rooms SET is_clear = ?, roads = ?, power = ?, discoverables = ? WHERE x = ? AND y = ?`,
+			r.IsClear, r.Roads, r.Power, string(mustMarshal(r.Discoverables)), p.X, p.Y)
+		if err != nil {
+			return err
+		}
+	}
+	for name, found := range discovered {
+		_, err := tx.Exec(`INSERT INTO discovered (name, found) VALUES (?, ?)
+			ON CONFLICT(name) DO UPDATE SET found = excluded.found`, name, found)
 		if err != nil {
 			return err
 		}

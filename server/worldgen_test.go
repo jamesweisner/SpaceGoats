@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -11,14 +12,14 @@ func TestSameSeedSameWorld(t *testing.T) {
 		t.Fatalf("%d rooms vs %d", len(a), len(b))
 	}
 	for p, r := range a {
-		if *r != *b[p] {
+		if !reflect.DeepEqual(*r, *b[p]) {
 			t.Fatalf("room %v differs: %+v vs %+v", p, *r, *b[p])
 		}
 	}
 	c := generateRooms(43)
 	same := 0
 	for p, r := range a {
-		if *r == *c[p] {
+		if reflect.DeepEqual(*r, *c[p]) {
 			same++
 		}
 	}
@@ -96,5 +97,25 @@ func TestOreAbundance(t *testing.T) {
 	// u² for uniform u has mean 1/3.
 	if mean := sum / float64(len(rooms)); mean < 0.28 || mean > 0.39 {
 		t.Fatalf("mean ore %.3f, want about 1/3", mean)
+	}
+}
+
+func TestDiscoverablePlacement(t *testing.T) {
+	count := map[string]int{}
+	for p, r := range generateRooms(3) {
+		if p == (Pos{}) && len(r.Discoverables) > 0 {
+			t.Fatalf("center room has discoverables %v", r.Discoverables)
+		}
+		for _, name := range r.Discoverables {
+			count[name]++
+		}
+	}
+	if len(count) != len(discoverables) {
+		t.Fatalf("placed %d kinds of discoverable, want %d", len(count), len(discoverables))
+	}
+	for _, d := range discoverables {
+		if count[d.Name] != discoverableCopies {
+			t.Fatalf("placed %d %s, want %d", count[d.Name], d.Name, discoverableCopies)
+		}
 	}
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import CityView from './CityView.vue'
 import MapCanvas from './MapCanvas.vue'
 import RoomView from './RoomView.vue'
 import { REPEAT_MS } from './gestures'
@@ -13,6 +14,7 @@ const game = connect(playerId(), world, (c) => (connected.value = c))
 const me = computed(() => world.players.get(world.you))
 // For now the Room View always shows the room you are in.
 const myRoom = computed(() => me.value && world.rooms.get(roomKey(me.value.x, me.value.y)))
+const cityView = ref<InstanceType<typeof CityView>>()
 
 // Matched by physical key position (e.code), so WASD works on any keyboard layout.
 const keys: Record<string, Dir> = {
@@ -63,11 +65,15 @@ onUnmounted(() => {
       v-if="me && myRoom"
       :room="myRoom"
       :limits="allLimits(world.rooms, me.x, me.y)"
-      @upgrade="(network) => game.upgrade(me!.x, me!.y, network)" />
+      :discoveries="world.discoveries"
+      @upgrade="(network) => game.upgrade(me!.x, me!.y, network)"
+      @collect="game.collect" />
     <p class="status">
       {{ connected ? 'Connected' : 'Disconnected, retrying…' }}
       <span v-if="me">· room ({{ me.x }}, {{ me.y }}) · {{ world.players.size }} online</span>
+      <button v-if="world.ready" class="open-city" @click="cityView?.open()">City</button>
     </p>
+    <CityView ref="cityView" :discoveries="world.discoveries" />
   </main>
 </template>
 
@@ -80,6 +86,19 @@ main {
 .status {
   text-align: center;
   color: #888;
+}
+.open-city {
+  margin-left: 8px;
+  padding: 2px 10px;
+  font: inherit;
+  color: #eee;
+  background: #2a2a2a;
+  border: 1px solid #555;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.open-city:hover {
+  background: #363636;
 }
 /* On desktop the map grows to fill the whole window, leaving room for the Room View and status line. */
 @media (pointer: fine) {

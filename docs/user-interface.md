@@ -38,7 +38,7 @@ For now the Room View always shows the room the player is in; selecting other ro
 - **Terrain**
   - Temperature: the room's map terrain image (without the ore marker, roads or power), then the temperature in °F and the terrain name.
   - Ore: the map's pickaxe in the ore's [rarity color](#rarity-colors) (shown for every tier here, unlike on the map), then abundance in parts per million (abundance 0–1 shown as 0–1,000 PPM) and the rarity name.
-- **Build**
+- **Buildings**
   - Roads: an icon and name for the room's road quality, colored by level, and an Upgrade button.
   - Power: the map's lightning bolt in the level's color (the dotted empty box when disconnected) and the level's name, and an Upgrade button.
 
@@ -58,6 +58,11 @@ For now the Room View always shows the room the player is in; selecting other ro
 
 Upgrade asks the server to start a construction job that raises the roads or power by one level; roads and power can be built at the same time. While a job runs, the button reads "Under construction..." and is disabled, and a progress bar fills the button's background from left to right over the job's duration. Every connected player sees the same state, and the bar picks up where the job actually is for a player who connects or refreshes mid-construction. Outside the center room, a network may not exceed the best level of that network in the four adjacent rooms. When that blocks an upgrade, the button is disabled and reads "No adjacent roads" (or power) if no adjacent room has any, or "Upgrade adjacent roads first" (or power) otherwise. Upgrade buttons are right-justified so they line up with one another, and every label reserves its space so the button's width doesn't change. The button is hidden at the top level: Maglev Superhighways or High Voltage.
 
+- **Discoverables** (below Buildings)
+  - One line per [discoverable](gameplay.md#discoverables) in the room: a green sprig icon for plant samples or a broken grey cog for technology debris, its name, and a Collect button that collects it immediately. Duplicates get a line each. With none left, the section reads "Nothing left to discover here".
+
+Buildings and Discoverables share one set of columns, so every Upgrade and Collect button is the same width.
+
 The player must remove enemies from an adjacent room before entering a room, so the Room View only appears for rooms that have been cleared and explored. If the player selects an unexplored room, the Room View shows up blank except for a background image that visually communicates the room has not been explored and "here be monsters".
 
 ### Battle View
@@ -66,7 +71,9 @@ AGENT NOTE: Coming soon.
 
 ### City View
 
-AGENT NOTE: Coming soon.
+A City button at the end of the status line opens the City View as a modal dialog. It closes with its ✕ button, the Escape key, or a click outside it.
+
+For now it shows the world's [discoverables](gameplay.md#discoverables): a total found out of all copies in the world, then a table each for plant samples and technology debris listing every kind with its icon, how many have been found, and how many remain undiscovered. It updates live as any player collects.
 
 ### Permits View
 

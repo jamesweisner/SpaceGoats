@@ -54,6 +54,12 @@ The camera keeps the avatar centered, except near the world's edge, where it sto
 
 AGENT NOTE: How the player interacts with the city. Coming soon.
 
+## Discoverables
+
+Discoverables are items scattered across the map for players to find while exploring: plant samples and technology debris. The kinds of each are listed in `discoverables` in `server/discoverables.go`. Each world holds the same number of copies of every kind, placed in random rooms outside the center when the world is generated; a room may hold several.
+
+A player collects a discoverable in the room they are in with the Collect button in the [Room View](user-interface.md#room-view). Collecting is instant, removes it from the room for everyone, and adds one to the world's count for that kind. Counts belong to the co-op world, not to a player. Every discoverable collected will count towards unlocking things; for now the game only tracks the counts, shown in the [City View](user-interface.md#city-view).
+
 # Battle Mechanics
 
 AGENT NOTE: How the player engages in combat with alien plants. Coming soon.

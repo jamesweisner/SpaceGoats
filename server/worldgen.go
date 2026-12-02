@@ -13,6 +13,9 @@ type Room struct {
 	IsClear     bool
 	Roads       int // Road quality, 0 (none) to networkMax[Roads]. Only the center room starts with roads.
 	Power       int // Power grid, 0 (disconnected) to networkMax[Power]. Only the center room starts with power.
+	// Names of the discoverables in the room that nobody has collected yet. A
+	// room may hold several, including several of the same one.
+	Discoverables []string
 }
 
 // level points at the room's level in a network.
@@ -38,6 +41,7 @@ func generateRooms(seed uint64) map[Pos]*Room {
 	noise := newValueNoise(rng, noiseCell)
 
 	rooms := map[Pos]*Room{}
+	var outer []Pos // Every room but the center, in a fixed order so the seed alone decides where discoverables go.
 	for y := -worldRadius; y <= worldRadius; y++ {
 		for x := -worldRadius; x <= worldRadius; x++ {
 			if !inWorld(x, y) {
@@ -50,6 +54,16 @@ func generateRooms(seed uint64) map[Pos]*Room {
 				Temperature: max(0, min(100, int(math.Round(t)))),
 				Ore:         u * u, // Skews low: mean 1/3, and only 1 in 8 rooms is above 0.75.
 			}
+			if x != 0 || y != 0 {
+				outer = append(outer, Pos{x, y})
+			}
+		}
+	}
+	// Discoverables go in random rooms outside the center, so players find them by exploring.
+	for _, d := range discoverables {
+		for range discoverableCopies {
+			r := rooms[outer[rng.IntN(len(outer))]]
+			r.Discoverables = append(r.Discoverables, d.Name)
 		}
 	}
 	// The one road network and the one power grid grow outward from the center room.
