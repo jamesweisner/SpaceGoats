@@ -1,0 +1,12 @@
+# A systemd user service, installed once in ~/.config/systemd/user/. See docs/deployment.md.
+# %h is the home folder of the user that runs it.
+[Unit]
+Description=Space Goats game server
+
+[Service]
+WorkingDirectory=%h/spacegoats/data
+ExecStart=%h/spacegoats/server/server -addr localhost:8080 -db %h/spacegoats/data/world.db
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

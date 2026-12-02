@@ -21,7 +21,9 @@ The game server is written in Go and talks to clients over websockets.
 Clients oAuth with google before entering the game.
 The client is written in TypeScript using Vue 3 and built using Vite.
 
-AGENT TODO: Please help me decide on infra choices for testing, continuous integration. and deployment. After confirming with me, write an ADR for each.
+Server tests use Go's standard `testing` package. The client's only automated check is the TypeScript type-check ([ADR-0005](adr/0005-testing-approach.md)).
+Deploys run on a single DreamHost Ubuntu server, which pulls the code from GitHub and builds it in place with `deploy/deploy.sh`. DreamHost's web hosting provides HTTPS and serves the client, and a systemd user service runs the game server ([ADR-0006](adr/0006-deployment.md)).
+See `deployment.md` for the deploy process and one-time server setup.
 
 ## Gameplay
 
