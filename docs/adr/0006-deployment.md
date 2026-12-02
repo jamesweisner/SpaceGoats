@@ -5,7 +5,7 @@
 * The game runs on a DreamHost Ubuntu server that already hosts other websites.
 * DreamHost's web hosting serves `spacegoats.app`. It provides the HTTPS certificate (Let's Encrypt, managed in DreamHost's panel) and serves the built client from the site's web folder, `~/spacegoats.app`.
 * The server holds a clone of the repository in `~/spacegoats`, outside the web folder. To deploy, the developer pushes to GitHub, then runs `deploy/deploy.sh` on the server over SSH. The script pulls, runs the server checks, builds the server and client, copies the client into the web folder, and restarts the game.
-* The Go server runs as a systemd user service owned by the SSH user and listens only on localhost. The web server forwards `/ws` to it.
+* The Go server runs as a systemd user service owned by the SSH user. DreamHost's Proxy Server feature forwards `/ws` to it on port 8080.
 * GitHub holds no credentials for the server. The server only reads the repository from it.
 
 ## Rationale

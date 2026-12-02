@@ -13,6 +13,7 @@ import (
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
 	dbPath := flag.String("db", "world.db", "path to the world's SQLite database")
+	origin := flag.String("origin", "", "host of the page that clients connect from, when a proxy changes the request's host")
 	flag.Parse()
 
 	store, err := OpenStore(*dbPath)
@@ -25,8 +26,14 @@ func main() {
 	}
 	go world.Run()
 
-	http.HandleFunc("/ws", func(rw http.ResponseWriter, r *http.Request) {
-		serveClient(world, rw, r)
+	// The game websocket is the only thing served, so it answers on every path.
+	// A proxy may forward the client's /ws under a different path.
+	accept := &websocket.AcceptOptions{}
+	if *origin != "" {
+		accept.OriginPatterns = []string{*origin}
+	}
+	http.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
+		serveClient(world, accept, rw, r)
 	})
 	log.Printf("listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, nil))
@@ -37,13 +44,13 @@ func main() {
 var playerIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // serveClient reads commands from one websocket and queues them as events.
-func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
+func serveClient(world *World, accept *websocket.AcceptOptions, rw http.ResponseWriter, r *http.Request) {
 	playerID := r.URL.Query().Get("player")
 	if !playerIDPattern.MatchString(playerID) {
 		http.Error(rw, "missing or invalid player id", http.StatusBadRequest)
 		return
 	}
-	conn, err := websocket.Accept(rw, r, nil)
+	conn, err := websocket.Accept(rw, r, accept)
 	if err != nil {
 		log.Printf("accept: %v", err)
 		return
