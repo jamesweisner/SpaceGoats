@@ -1,6 +1,8 @@
 // Status effects stacked on a combatant. The server sends them as a string of
 // digits, one per effect in the order of STATUSES, each how many are stacked.
 
+import { svgUrl } from './roomImage'
+
 export type StatusKind = 'buff' | 'nerf'
 
 export const STATUS_TINTS: Record<StatusKind, string> = { buff: '#4CAF50', nerf: '#E53935' }
@@ -12,7 +14,6 @@ interface StatusDef {
 }
 
 const POISON = `<path d="M8 1.5A5.5 5.5 0 0 0 2.5 7c0 1.9 1 3.2 2.2 3.9V14h6.6v-3.1c1.2-.7 2.2-2 2.2-3.9A5.5 5.5 0 0 0 8 1.5Z" fill="currentColor"/>
-  <circle cx="5.9" cy="7.4" r="1.4" fill="#1b1b1b"/><circle cx="10.1" cy="7.4" r="1.4" fill="#1b1b1b"/>
   <path d="M6.5 14v-2M8 14v-2M9.5 14v-2" stroke="#1b1b1b" stroke-width=".7"/>`
 const BURN = `<path d="M8 1c1 3 4.5 4.5 4.5 8.5a4.5 4.5 0 0 1-9 0C3.5 7 5 6 5.5 4.5 6.5 6 7 6.5 7.5 7 8 5 8 3 8 1Z" fill="currentColor"/>`
 const BLEED = `<path d="M8 1.5S3.5 7 3.5 10a4.5 4.5 0 0 0 9 0C12.5 7 8 1.5 8 1.5Z" fill="currentColor"/>`
@@ -35,9 +36,17 @@ export const STATUSES: StatusDef[] = [
 ]
 
 // statusSvg is a status's icon in its kind's tint.
-export function statusSvg(def: StatusDef): string {
+function statusSvg(def: StatusDef): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" color="${STATUS_TINTS[def.kind]}">${def.shape}</svg>`
 }
+
+// statusClass is the CSS class that shows a status's icon as a background image.
+export const statusClass = (def: StatusDef) => `status-${def.name.toLowerCase()}`
+
+// Each icon's data URL lives once in this stylesheet rather than on every element that shows it.
+const sheet = document.createElement('style')
+sheet.textContent = STATUSES.map((def) => `.${statusClass(def)} { background-image: url("${svgUrl(statusSvg(def))}") }`).join('\n')
+document.head.append(sheet)
 
 // stacks lists the statuses with at least one stacked, and how many.
 export function stacks(status: string): { def: StatusDef; count: number }[] {

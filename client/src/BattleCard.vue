@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { Combatant } from './net'
 import { svgUrl } from './roomImage'
-import { stacks, statusSvg } from './statuses'
+import { stacks, statusClass } from './statuses'
 
 // selected: whether this card is the chosen target.
 const props = defineProps<{ combatant: Combatant; selected?: boolean }>()
@@ -33,7 +33,7 @@ const statuses = computed(() => stacks(props.combatant.status))
       </div>
       <div class="statuses">
         <span v-for="s in statuses" :key="s.def.name" class="status" :title="`${s.def.name} ×${s.count}`">
-          <img :src="svgUrl(statusSvg(s.def))" alt="" />
+          <span class="icon" :class="statusClass(s.def)" />
           <span class="count">{{ s.count }}</span>
         </span>
       </div>
@@ -105,10 +105,14 @@ const statuses = computed(() => stacks(props.combatant.status))
   width: 28px;
   height: 28px;
 }
-.status img {
+.icon {
   display: block;
   width: 28px;
   height: 28px;
+  /* Longhands, so the status class's background-image isn't reset. */
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 /* The stack size, centered over the icon. */
 .count {
