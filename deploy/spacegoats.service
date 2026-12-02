@@ -5,7 +5,7 @@ Description=Space Goats game server
 
 [Service]
 WorkingDirectory=%h/spacegoats/data
-ExecStart=%h/spacegoats/server/server -addr :8080 -origin spacegoats.app -db %h/spacegoats/data/world.db
+ExecStart=%h/spacegoats/server/server -addr localhost:8080 -origin spacegoats.app -db %h/spacegoats/data/world.db
 Restart=on-failure
 
 [Install]

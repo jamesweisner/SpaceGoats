@@ -1,0 +1,5 @@
+# Published to the site's web folder by deploy/deploy.sh. See docs/deployment.md.
+# Forwards the game's websocket at /ws to the Go server on this machine.
+RewriteEngine On
+RewriteCond %{HTTP:Upgrade} =websocket [NC]
+RewriteRule ^ws$ ws://127.0.0.1:8080/ws [P,L]

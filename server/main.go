@@ -26,13 +26,11 @@ func main() {
 	}
 	go world.Run()
 
-	// The game websocket is the only thing served, so it answers on every path.
-	// A proxy may forward the client's /ws under a different path.
 	accept := &websocket.AcceptOptions{}
 	if *origin != "" {
 		accept.OriginPatterns = []string{*origin}
 	}
-	http.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/ws", func(rw http.ResponseWriter, r *http.Request) {
 		serveClient(world, accept, rw, r)
 	})
 	log.Printf("listening on %s", *addr)

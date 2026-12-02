@@ -12,7 +12,7 @@ The game runs on a single DreamHost Ubuntu server at `spacegoats.app`, alongside
 | `~/spacegoats.app/` | The site's public web folder. Each deploy copies the built client here |
 | `~/.config/systemd/user/spacegoats.service` | Copy of `deploy/spacegoats.service` |
 
-The repository is kept out of the web folder so its source and `.git` aren't public. DreamHost's web server provides HTTPS and serves the web folder. The Go server runs as the SSH user as a systemd user service. DreamHost's proxy forwards `/ws` to it on port 8080.
+The repository is kept out of the web folder so its source and `.git` aren't public. DreamHost's web server provides HTTPS and serves the web folder. The Go server runs as the SSH user as a systemd user service and listens only on localhost. An `.htaccess` rule in the web folder forwards websocket connections on `/ws` to it.
 
 ## Deploying
 
@@ -36,12 +36,11 @@ Server logs are available with `journalctl --user -u spacegoats`.
 
 1. **Host the domain in DreamHost's panel** on this server, with `~/spacegoats.app` as its web folder. Turn on the free Let's Encrypt certificate.
 
-2. **Forward `/ws` to the game.** In DreamHost's panel, open **Proxy Server** and add a proxy for `spacegoats.app` with path `/ws` and port `8080`.
+2. **Forwarding `/ws` to the game** needs no setup. `client/public/.htaccess` forwards websocket connections on `/ws` to the game, and each deploy publishes it to the web folder along with the client.
 
-   DreamHost's proxy behaves in three ways the service file in `deploy/spacegoats.service` accounts for:
-   - It connects to the server's network address, not `localhost`, so the game listens on every address (`-addr :8080`). Port 8080 is therefore also reachable directly, without HTTPS.
-   - It doesn't keep the `/ws` path, so the game answers websockets on every path.
-   - It changes the request's host, so `-origin spacegoats.app` tells the game which page to accept connections from.
+   Don't use DreamHost's **Proxy Server** panel feature for this. It uses Apache's plain HTTP proxy, which drops websocket upgrades, and a panel proxy on `/ws` would take precedence over the `.htaccess` rule.
+
+   The forwarded request arrives addressed to `127.0.0.1`, so `-origin spacegoats.app` in `deploy/spacegoats.service` tells the game which page to accept connections from.
 
 3. **Install the build tools.**
    - **Go:** Ubuntu's Go is older than the version in `server/go.mod`, but Go downloads the version it needs if you allow it:
