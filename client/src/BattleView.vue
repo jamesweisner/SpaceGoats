@@ -44,6 +44,10 @@ function onClick(e: MouseEvent) {
     </header>
     <div v-if="battle" class="sides">
       <section>
+        <h2>Players</h2>
+        <BattleCard v-for="p in battle.players" :key="p.id" :combatant="p" />
+      </section>
+      <section>
         <h2>Enemies</h2>
         <button
           v-for="e in battle.enemies"
@@ -54,10 +58,6 @@ function onClick(e: MouseEvent) {
         >
           <BattleCard :combatant="e" :selected="e.id === target" />
         </button>
-      </section>
-      <section>
-        <h2>Players</h2>
-        <BattleCard v-for="p in battle.players" :key="p.id" :combatant="p" />
       </section>
     </div>
     <footer>
@@ -108,7 +108,7 @@ h1 {
 .close:hover {
   color: #eee;
 }
-/* Enemies on the left, players on the right, split down the middle. */
+/* Players on the left, enemies on the right, split down the middle. */
 .sides {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Discovery, Sample } from './net'
-import { KIND_NAMES, discoverableSvg } from './discoverables'
+import { KIND_NAMES, XENOLIFE_SVG, discoverableSvg } from './discoverables'
 import { svgUrl } from './roomImage'
 
 const props = defineProps<{ discoveries: Discovery[]; samples: Sample[] }>()
@@ -30,8 +30,7 @@ function onClick(e: MouseEvent) {
       <thead>
         <tr>
           <th colspan="2">{{ KIND_NAMES[kind] }}</th>
-          <th>Found</th>
-          <th>Undiscovered</th>
+          <th>Collected</th>
         </tr>
       </thead>
       <tbody>
@@ -39,7 +38,6 @@ function onClick(e: MouseEvent) {
           <td class="icon"><img :src="svgUrl(discoverableSvg(kind))" alt="" /></td>
           <td>{{ d.name }}</td>
           <td class="count">{{ d.found }}</td>
-          <td class="count">{{ d.remaining }}</td>
         </tr>
       </tbody>
     </table>
@@ -47,13 +45,13 @@ function onClick(e: MouseEvent) {
     <table>
       <thead>
         <tr>
-          <th colspan="2">Biological samples</th>
+          <th colspan="2">Xenolife samples</th>
           <th>Collected</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="s in samples" :key="s.class">
-          <td class="icon"><img :src="svgUrl(discoverableSvg('plant'))" alt="" /></td>
+          <td class="icon"><img :src="svgUrl(XENOLIFE_SVG)" alt="" /></td>
           <td>{{ s.class }}</td>
           <td class="count">{{ s.count }}</td>
         </tr>

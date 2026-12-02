@@ -87,7 +87,7 @@ const statuses = computed(() => stacks(props.combatant.status))
 .text {
   position: relative;
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -97,25 +97,27 @@ const statuses = computed(() => stacks(props.combatant.status))
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
-  min-height: 16px;
+  min-height: 26px;
   margin-top: 3px;
 }
 .status {
   position: relative;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
 }
 .status img {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
 }
-/* The stack size, in the icon's bottom-right corner. */
+/* The stack size, centered over the icon. */
 .count {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  font-size: 9px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   color: #fff;

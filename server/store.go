@@ -45,7 +45,7 @@ var schema = []string{
 		name  TEXT PRIMARY KEY,
 		found INTEGER NOT NULL
 	)`,
-	// How many biological samples of each enemy class the city holds.
+	// How many xenolife samples of each enemy class the city holds.
 	`CREATE TABLE IF NOT EXISTS samples (
 		class TEXT PRIMARY KEY,
 		count INTEGER NOT NULL
@@ -190,7 +190,7 @@ func (s *Store) LoadDiscovered() (map[string]int, error) {
 	return discovered, rows.Err()
 }
 
-// LoadSamples returns how many biological samples of each enemy class the city holds.
+// LoadSamples returns how many xenolife samples of each enemy class the city holds.
 func (s *Store) LoadSamples() (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT class, count FROM samples`)
 	if err != nil {

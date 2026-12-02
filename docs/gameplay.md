@@ -58,7 +58,7 @@ AGENT NOTE: How the player interacts with the city. Coming soon.
 
 Discoverables are items scattered across the map for players to find while exploring: plant samples and technology debris. The kinds of each are listed in `discoverables` in `server/discoverables.go`. Each world holds the same number of copies of every kind, placed in random rooms outside the center when the world is generated; a room may hold several.
 
-A player collects a discoverable in the room they are in with the Collect button in the [Room View](user-interface.md#room-view). Collecting is instant, removes it from the room for everyone, and adds one to the world's count for that kind. Defeating an enemy also gives the city a biological sample of its class (see [Battle Mechanics](#battle-mechanics)). Counts belong to the co-op world, not to a player. Every discoverable collected will count towards unlocking things; for now the game only tracks the counts, shown in the [City View](user-interface.md#city-view).
+A player collects a discoverable in the room they are in with the Collect button in the [Room View](user-interface.md#room-view). Collecting is instant, removes it from the room for everyone, and adds one to the world's count for that kind. Defeating an enemy also gives the city a xenolife sample of its class (see [Battle Mechanics](#battle-mechanics)). Counts belong to the co-op world, not to a player. Every discoverable collected will count towards unlocking things; for now the game only tracks the counts, shown in the [City View](user-interface.md#city-view).
 
 # Battle Mechanics
 
@@ -72,7 +72,7 @@ Battle is entirely player driven. Plants only fight back: each time a player att
 - **HP**: an enemy's max HP is `100 × √level × health pool`, rounded down. Every player has the same max HP and level for now (`playerMaxHP` and `playerLevel` in `server/battle.go`).
 - **Counterattacks** are scripted per enemy class (`Attacks` in `enemyClasses` in `server/enemies.go`). An enemy's move count, how many times it has been attacked, picks its next one. Most classes have one basic attack; the Venombulb erupts on its first counterattack and slashes after that. Each attack has a chance to stack nerfs on the player.
 - **Status effects** stack up to 9 of each. There are four nerfs (poison, burn, bleed, ensnare) and four buffs (venom, aflame, sharp, charge). For now they are only tracked and shown; they don't change anything yet.
-- **Defeating an enemy** removes it for good. The city gets one biological sample of its class, and every player in the battle gets XP equal to the enemy's level times its health pool, rounded down.
+- **Defeating an enemy** removes it for good. The city gets one xenolife sample of its class, and every player in the battle gets XP equal to the enemy's level times its health pool, rounded down.
 - **Winning**: when no enemies are left, the battle ends and every player still in it moves into the room.
 - **Knocked out**: a player whose HP reaches zero leaves the battle and wakes up in the center room with full HP and no status effects.
 

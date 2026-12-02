@@ -134,7 +134,7 @@ func (w *World) attack(id, weapon string, target int) bool {
 	return true
 }
 
-// defeat removes a dead enemy from its room. The city gets a biological
+// defeat removes a dead enemy from its room. The city gets a xenolife
 // sample of it, and every player in the battle gets XP.
 func (w *World) defeat(p Pos, i int) {
 	r := w.rooms[p]
@@ -188,7 +188,7 @@ func playerName(id string) string {
 	return "Player " + id[:min(4, len(id))]
 }
 
-// sampleMsg is how many biological samples of one enemy class the city holds.
+// sampleMsg is how many xenolife samples of one enemy class the city holds.
 type sampleMsg struct {
 	Class string `json:"class"`
 	Count int    `json:"count"`

@@ -24,7 +24,7 @@ export interface Discovery {
   remaining: number
 }
 
-// How many biological samples of one enemy class the city holds.
+// How many xenolife samples of one enemy class the city holds.
 export interface Sample {
   class: string
   count: number

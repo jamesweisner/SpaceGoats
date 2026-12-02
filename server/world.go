@@ -141,7 +141,7 @@ type World struct {
 	players    map[string]*Player // Every player who has ever joined, online or not.
 	rooms      map[Pos]*Room      // Every room in the world.
 	discovered map[string]int     // How many of each discoverable players have collected.
-	samples    map[string]int     // How many biological samples of each enemy class the city holds.
+	samples    map[string]int     // How many xenolife samples of each enemy class the city holds.
 	clients    map[*Client]bool
 	online     map[string]int // Connected clients per player.
 	fighting   map[string]Pos // Players in a battle, and the room it is fought over.
