@@ -70,6 +70,8 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 			Dir     string  `json:"dir"`
 			Network Network `json:"network"`
 			Name    string  `json:"name"`
+			Weapon  string  `json:"weapon"`
+			Target  int     `json:"target"`
 			X       int     `json:"x"`
 			Y       int     `json:"y"`
 		}
@@ -88,6 +90,13 @@ func serveClient(world *World, rw http.ResponseWriter, r *http.Request) {
 			if isDiscoverable(cmd.Name) {
 				world.events <- Event{Kind: EventCollect, Client: c, Name: cmd.Name}
 			}
+		case "attack":
+			// Always in the player's own battle, so the server needs only the weapon and the enemy.
+			if _, ok := weapons[cmd.Weapon]; ok {
+				world.events <- Event{Kind: EventAttack, Client: c, Name: cmd.Weapon, Target: cmd.Target}
+			}
+		case "retreat":
+			world.events <- Event{Kind: EventRetreat, Client: c}
 		}
 	}
 }

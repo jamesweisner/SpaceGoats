@@ -67,13 +67,35 @@ The player must remove enemies from an adjacent room before entering a room, so 
 
 ### Battle View
 
-AGENT NOTE: Coming soon.
+The Battle View opens as a modal dialog when the player tries to move into a room with enemies (see [Battle Mechanics](gameplay.md#battle-mechanics)). It is split down the middle: the room's enemies on the left, and every player in the battle on the right. It updates live as anyone in the battle attacks.
+
+The player picks a target by tapping an enemy's card (the first enemy is picked to start with), then attacks it with one of the weapon buttons along the bottom: Flamethrower, Laser Sickle or Weed Eater. Closing the dialog with its ✕ button, the Escape key or a click outside it is a retreat: the player leaves the battle. It closes by itself when the battle is won or the player is knocked out. The player can't move while it is open.
+
+Each combatant is shown as a **Battle Card**:
+
+- **Portrait**: for now, a placeholder silhouette of a body in a T-pose.
+- **Title**: the player's name or the enemy's class, then its level in parentheses. Until players have names, a player is "Player" and the first four characters of their id.
+- **HP bar**: fills red in proportion to current HP, labeled current HP / max HP.
+- **Status bar**: a row of status icons, one for each status effect with at least one stacked.
+
+A **status icon** is a filled shape tinted green for a buff or red for a nerf, with how many are stacked as a digit in its bottom-right corner (defined in `client/src/statuses.ts`).
+
+| Status  | Kind | Shape          |
+|---------|------|----------------|
+| Poison  | Nerf | Skull          |
+| Burn    | Nerf | Flame          |
+| Bleed   | Nerf | Teardrop       |
+| Ensnare | Nerf | Spider web     |
+| Venom   | Buff | Skull          |
+| Aflame  | Buff | Flame          |
+| Sharp   | Buff | Star           |
+| Charge  | Buff | Lightning bolt |
 
 ### City View
 
 A City button at the end of the status line opens the City View as a modal dialog. It closes with its ✕ button, the Escape key, or a click outside it.
 
-For now it shows the world's [discoverables](gameplay.md#discoverables): a total found out of all copies in the world, then a table each for plant samples and technology debris listing every kind with its icon, how many have been found, and how many remain undiscovered. It updates live as any player collects.
+For now it shows the world's [discoverables](gameplay.md#discoverables): a total found out of all copies in the world, then a table each for plant samples and technology debris listing every kind with its icon, how many have been found, and how many remain undiscovered. Below them, a Biological samples table lists every enemy class with how many samples the city holds: one per enemy defeated. It updates live as any player collects or defeats an enemy.
 
 ### Permits View
 

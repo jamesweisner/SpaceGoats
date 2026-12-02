@@ -69,6 +69,8 @@ const (
 	EventUpgrade // A player asked to upgrade a room's roads or power.
 	EventBuilt   // A construction timer went off.
 	EventCollect // A player asked to collect a discoverable from the room they are in.
+	EventAttack  // A player attacked an enemy in their battle.
+	EventRetreat // A player closed their battle.
 )
 
 type Event struct {
@@ -77,7 +79,8 @@ type Event struct {
 	Dir     string  // For EventMove: "n", "s", "e" or "w".
 	Pos     Pos     // For EventUpgrade and EventBuilt: the room.
 	Network Network // For EventUpgrade and EventBuilt: what is being built.
-	Name    string  // For EventCollect: the discoverable.
+	Name    string  // For EventCollect: the discoverable. For EventAttack: the weapon.
+	Target  int     // For EventAttack: the enemy's ID.
 }
 
 // roomMsg is what players may see of a room. Only cleared rooms are sent.
@@ -116,6 +119,7 @@ type snapshotMsg struct {
 	Players     map[string]Pos `json:"players"` // Online players only.
 	Rooms       []roomMsg      `json:"rooms"`   // Cleared rooms only.
 	Discoveries []discoveryMsg `json:"discoveries"`
+	Samples     []sampleMsg    `json:"samples"`
 }
 
 // updateMsg is what changed in one batch, sent to clients that already have a snapshot.
@@ -125,6 +129,7 @@ type updateMsg struct {
 	Gone        []string       `json:"gone,omitempty"`        // Players who went offline.
 	Rooms       []roomMsg      `json:"rooms,omitempty"`       // Rooms newly cleared or otherwise changed.
 	Discoveries []discoveryMsg `json:"discoveries,omitempty"` // All of them, when any changed.
+	Samples     []sampleMsg    `json:"samples,omitempty"`     // All of them, when any changed.
 }
 
 // World owns all game state. Only the goroutine running Run touches it;
@@ -133,11 +138,14 @@ type World struct {
 	events chan Event
 	store  *Store
 
-	players    map[string]Pos // Every player who has ever joined, online or not.
-	rooms      map[Pos]*Room  // Every room in the world.
-	discovered map[string]int // How many of each discoverable players have collected.
+	players    map[string]*Player // Every player who has ever joined, online or not.
+	rooms      map[Pos]*Room      // Every room in the world.
+	discovered map[string]int     // How many of each discoverable players have collected.
+	samples    map[string]int     // How many biological samples of each enemy class the city holds.
 	clients    map[*Client]bool
 	online     map[string]int // Connected clients per player.
+	fighting   map[string]Pos // Players in a battle, and the room it is fought over.
+	rng        *rand.Rand     // For chances in battle.
 
 	// Upgrades under construction. One per network per room at a time.
 	constructions map[job]construction
@@ -145,8 +153,11 @@ type World struct {
 	// Changes made by the current batch.
 	dirtyPlayers    map[string]bool  // To save.
 	changed         map[string]bool  // To broadcast: moved, came online or went offline.
-	dirtyRooms      map[Pos]bool     // To save and broadcast: cleared, or roads, constructions or discoverables changed.
+	dirtyRooms      map[Pos]bool     // To save, and to broadcast if cleared: cleared, or roads, constructions, discoverables or enemies changed.
 	dirtyDiscovered map[string]bool  // To save, and to broadcast the discoveries.
+	dirtySamples    map[string]bool  // To save, and to broadcast the samples.
+	dirtyBattles    map[Pos]bool     // To send to everyone in the battle.
+	leftBattle      map[string]bool  // Players to tell their battle is over.
 	joined          map[*Client]bool // To send a snapshot.
 
 	maxEvents  int
@@ -180,19 +191,29 @@ func NewWorld(store *Store) (*World, error) {
 	if err != nil {
 		return nil, err
 	}
+	samples, err := store.LoadSamples()
+	if err != nil {
+		return nil, err
+	}
 	w := &World{
 		events:          make(chan Event, eventQueueSize),
 		store:           store,
 		players:         players,
 		rooms:           rooms,
 		discovered:      discovered,
+		samples:         samples,
 		clients:         map[*Client]bool{},
 		online:          map[string]int{},
+		fighting:        map[string]Pos{},
+		rng:             rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
 		constructions:   constructions,
 		dirtyPlayers:    map[string]bool{},
 		changed:         map[string]bool{},
 		dirtyRooms:      map[Pos]bool{},
 		dirtyDiscovered: map[string]bool{},
+		dirtySamples:    map[string]bool{},
+		dirtyBattles:    map[Pos]bool{},
+		leftBattle:      map[string]bool{},
 		joined:          map[*Client]bool{},
 		maxEvents:       batchMaxEvents,
 		maxAge:          batchMaxAge,
@@ -240,10 +261,12 @@ func (w *World) apply(ev Event) {
 		w.clients[c] = true
 		w.joined[c] = true
 		if _, ok := w.players[c.PlayerID]; !ok {
-			// New players start in the center room.
-			w.players[c.PlayerID] = Pos{}
+			w.players[c.PlayerID] = newPlayer()
 			w.dirtyPlayers[c.PlayerID] = true
 			w.clear(Pos{})
+		}
+		if p, ok := w.fighting[c.PlayerID]; ok {
+			w.dirtyBattles[p] = true // So the new client sees the battle too.
 		}
 		w.online[c.PlayerID]++
 		w.changed[c.PlayerID] = true
@@ -263,12 +286,20 @@ func (w *World) apply(ev Event) {
 		if w.clients[ev.Client] {
 			w.collect(ev.Client.PlayerID, ev.Name)
 		}
+	case EventAttack:
+		if w.clients[ev.Client] {
+			w.attack(ev.Client.PlayerID, ev.Name, ev.Target)
+		}
+	case EventRetreat:
+		if w.clients[ev.Client] {
+			w.leaveBattle(ev.Client.PlayerID)
+		}
 	}
 }
 
 // collect takes one of a discoverable from the room the player is in and adds it to the world's count.
 func (w *World) collect(id, name string) bool {
-	p := w.players[id]
+	p := w.players[id].Pos
 	r := w.rooms[p]
 	i := slices.Index(r.Discoverables, name)
 	if i < 0 {
@@ -291,10 +322,12 @@ func (w *World) discoveries() []discoveryMsg {
 	return msgs
 }
 
-// move moves a player one room and clears the room they enter.
-// North is -y, matching screen coordinates.
+// move moves a player one room and clears the room they enter. Moving
+// leaves any battle the player was in. If the room has enemies, the player
+// stays put and joins the battle for it instead. North is -y, matching screen coordinates.
 func (w *World) move(id, dir string) bool {
-	p := w.players[id]
+	pl := w.players[id]
+	p := pl.Pos
 	switch dir {
 	case "n":
 		p.Y--
@@ -310,7 +343,14 @@ func (w *World) move(id, dir string) bool {
 	if w.rooms[p] == nil {
 		return false // Past the world edge.
 	}
-	w.players[id] = p
+	if q, ok := w.fighting[id]; ok && q != p {
+		w.leaveBattle(id)
+	}
+	if len(w.rooms[p].Enemies) > 0 {
+		w.joinBattle(id, p)
+		return false
+	}
+	pl.Pos = p
 	w.dirtyPlayers[id] = true
 	w.changed[id] = true
 	w.clear(p)
@@ -398,10 +438,10 @@ func (w *World) roomMsg(p Pos) roomMsg {
 }
 
 func (w *World) commit() {
-	if len(w.dirtyPlayers) > 0 || len(w.dirtyRooms) > 0 || len(w.dirtyDiscovered) > 0 {
-		players := map[string]Pos{}
+	if len(w.dirtyPlayers) > 0 || len(w.dirtyRooms) > 0 || len(w.dirtyDiscovered) > 0 || len(w.dirtySamples) > 0 {
+		players := map[string]Player{}
 		for id := range w.dirtyPlayers {
-			players[id] = w.players[id]
+			players[id] = *w.players[id]
 		}
 		rooms := map[Pos]Room{}
 		constructions := map[job]construction{}
@@ -416,7 +456,11 @@ func (w *World) commit() {
 		for name := range w.dirtyDiscovered {
 			discovered[name] = w.discovered[name]
 		}
-		if err := w.store.Save(players, rooms, constructions, discovered); err != nil {
+		samples := map[string]int{}
+		for class := range w.dirtySamples {
+			samples[class] = w.samples[class]
+		}
+		if err := w.store.Save(players, rooms, constructions, discovered, samples); err != nil {
 			// Memory and disk would disagree. Exit and let a restart reload from disk.
 			log.Fatalf("save failed: %v", err)
 		}
@@ -424,37 +468,66 @@ func (w *World) commit() {
 
 	// Build the outbox, then reset the batch before sending: a slow client
 	// dropped while sending is a change that belongs to the next batch.
-	var update []byte
-	if len(w.changed) > 0 || len(w.dirtyRooms) > 0 || len(w.dirtyDiscovered) > 0 {
-		msg := updateMsg{Type: "update", Players: map[string]Pos{}}
-		if len(w.dirtyDiscovered) > 0 {
-			msg.Discoveries = w.discoveries()
-		}
-		for p := range w.dirtyRooms {
+	msg := updateMsg{Type: "update", Players: map[string]Pos{}}
+	if len(w.dirtyDiscovered) > 0 {
+		msg.Discoveries = w.discoveries()
+	}
+	if len(w.dirtySamples) > 0 {
+		msg.Samples = w.sampleCounts()
+	}
+	for p := range w.dirtyRooms {
+		if w.rooms[p].IsClear { // Fighting changes enemies in rooms players can't see yet.
 			msg.Rooms = append(msg.Rooms, w.roomMsg(p))
 		}
-		for id := range w.changed {
-			if w.online[id] > 0 {
-				msg.Players[id] = w.players[id]
-			} else {
-				msg.Gone = append(msg.Gone, id)
-			}
+	}
+	for id := range w.changed {
+		if w.online[id] > 0 {
+			msg.Players[id] = w.players[id].Pos
+		} else {
+			msg.Gone = append(msg.Gone, id)
 		}
+	}
+	var update []byte
+	if len(msg.Players) > 0 || msg.Gone != nil || msg.Rooms != nil || msg.Discoveries != nil || msg.Samples != nil {
 		update = mustMarshal(msg)
 	}
-	joined := w.joined
+	battles := map[Pos][]byte{}
+	for p := range w.dirtyBattles {
+		battles[p] = mustMarshal(w.battleMsg(p))
+	}
+	// Each client gets its snapshot or the update first, then the end of a
+	// battle it left, then the battle it is in, so leaving and rejoining in one batch works.
+	type delivery struct {
+		c   *Client
+		msg []byte
+	}
+	var outbox []delivery
+	for c := range w.clients {
+		if w.joined[c] {
+			outbox = append(outbox, delivery{c, w.snapshot(c)})
+		} else if update != nil {
+			outbox = append(outbox, delivery{c, update})
+		}
+		if w.leftBattle[c.PlayerID] {
+			outbox = append(outbox, delivery{c, battleEnd})
+		}
+		if p, ok := w.fighting[c.PlayerID]; ok && battles[p] != nil {
+			outbox = append(outbox, delivery{c, battles[p]})
+		}
+	}
 
 	clear(w.dirtyPlayers)
 	clear(w.changed)
 	clear(w.dirtyRooms)
 	clear(w.dirtyDiscovered)
+	clear(w.dirtySamples)
+	clear(w.dirtyBattles)
+	clear(w.leftBattle)
 	w.joined = map[*Client]bool{}
 
-	for c := range w.clients {
-		if joined[c] {
-			w.sendTo(c, w.snapshot(c))
-		} else if update != nil {
-			w.sendTo(c, update)
+	for _, d := range outbox {
+		if w.clients[d.c] { // Not dropped for being slow earlier in this loop.
+			w.sendTo(d.c, d.msg)
 		}
 	}
 }
@@ -467,9 +540,10 @@ func (w *World) snapshot(c *Client) []byte {
 		Players:     map[string]Pos{},
 		Rooms:       []roomMsg{},
 		Discoveries: w.discoveries(),
+		Samples:     w.sampleCounts(),
 	}
 	for id := range w.online {
-		msg.Players[id] = w.players[id]
+		msg.Players[id] = w.players[id].Pos
 	}
 	for p, r := range w.rooms {
 		if r.IsClear {
@@ -508,5 +582,6 @@ func (w *World) drop(c *Client) {
 	if w.online[c.PlayerID] == 0 {
 		delete(w.online, c.PlayerID)
 		w.changed[c.PlayerID] = true
+		w.leaveBattle(c.PlayerID)
 	}
 }

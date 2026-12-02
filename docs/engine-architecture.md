@@ -4,7 +4,11 @@
 
 Player commands arrive via websocket and are sent to the event queue as they come in. Timers that go off also push to the event queue. A single game thread per world processes these queued events. This game thread keep an outbox for messages to clients and sends them once a persistence layer batch is cut.
 
-A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads, power, construction, and discoverables). The snapshot also lists every discoverable with how many have been found and how many remain (`discoveries`), and an update repeats the whole list whenever any count changes. Each room under construction lists, per network, how long ago the job started and how long it takes in total (`elapsed` and `duration`, in milliseconds). The server sends durations rather than timestamps because the server's and client's clocks may not agree; network latency is small enough to ignore. A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
+A client gets a full `snapshot` message when it connects, then one `update` message per batch containing only what changed (players who moved, came online or went offline, and rooms that were newly cleared or otherwise changed, such as roads, power, construction, and discoverables). The snapshot also lists every discoverable with how many have been found and how many remain (`discoveries`), and an update repeats the whole list whenever any count changes. Each room under construction lists, per network, how long ago the job started and how long it takes in total (`elapsed` and `duration`, in milliseconds). The server sends durations rather than timestamps because the server's and client's clocks may not agree; network latency is small enough to ignore. The snapshot and updates also list how many biological samples of each enemy class the city holds (`samples`), in the same way.
+
+Battles have their own messages, sent only to the players in them. A `move` into a room with enemies puts the player in that room's battle instead of moving them. Everyone in a battle gets a `battle` message, with the room and every enemy and player in it, whenever it changes. A player who leaves a battle for any reason (they sent `retreat`, moved away, went offline, were knocked out, or won) gets `battleEnd`. In a batch, each client gets its snapshot or update first, then `battleEnd`, then its current battle, so leaving and rejoining in one batch works. `attack` names a weapon and an enemy's ID rather than its position in the list, so it can't hit the wrong enemy when another player defeats one first. A client ignores `battle` messages between sending `retreat` and getting `battleEnd`, so a battle message already on its way doesn't reopen the Battle View.
+
+A client that falls too far behind is disconnected and resyncs from a fresh snapshot when it reconnects.
 
 ## Persistence Layer
 
@@ -26,6 +30,7 @@ Generation starts by picking a random seed. Every room is generated from that se
 
 - **Temperature** (°F, whole numbers from 0 to 100) follows a base curve by distance from the center: 65°F at the center, about 20°F at the radial midpoint, and about 90°F at the rim. Smooth noise is added on top so terrain forms regions rather than speckles. The noise grows from nothing at the center to ±15°F at the rim, which keeps the center moderate (60–70°F).
 - **Ore abundance** (0 to 1, unspecified units) is `u²` for a uniform random `u`. This skews low: the mean is 1/3, and rarity tiers come out at about 50% Common, 21% Rare, 16% Epic and 13% Legendary.
+- **Enemies**: every room but the center gets enemies (see `spawnEnemies` in `server/enemies.go`). The average number per room grows from about one near the center to several at the rim, and their levels rise linearly from 1 at the center to 99 at the rim, with a little random variation. Each enemy's class is picked at random, weighted by how common the class is in the room's zone: the starting area inside the ice ring, ice terrain, beyond the ice, or desert. Each enemy gets an ID unique in the world.
 - **Discoverables**: after every room is generated, each copy of each discoverable goes into a uniformly random room other than the center (copies per kind are `discoverableCopies` in `server/discoverables.go`). Rooms are visited in a fixed order so the seed alone decides placement.
 
 Most of these are simple numerical values often representing count or quality. For example, if road = 0 that means it's not connected to the road network. 1 means primative roads, 2 means paved, etc. Iron = 0 means no iron ore, 1 means one unit remaining in the ground, 100 means 100 units remaining.
@@ -58,6 +63,11 @@ The game world consists of MUD-style "rooms" on a grid. Each game world is rough
 - `roads`: quality of all roads in the room, 0 (none) to 4 (Maglev Superhighways). World generation gives the center room 1 and every other room 0.
 - `power`: the room's power grid, 0 (disconnected), 1 (low voltage) or 2 (high voltage). World generation gives the center room 1 and every other room 0.
 - `discoverables`: names of the discoverables in the room not yet collected, stored as a JSON array in `rooms.discoverables`. Collecting one removes it.
+- `enemies`: the alien plants in the room not yet defeated, stored as a JSON array in `rooms.enemies`. Each has its ID, class, level, current HP, status effects and move count (how many times it has been attacked). Max HP isn't stored because it follows from class and level. Status effects are a string of 8 digits, one per effect, each how many are stacked. Defeating one removes it. Enemies are never sent in room messages, only in battle messages.
+
+Players are stored in the `players` table with their room, current HP, XP and status effects (the same 8-digit string). Biological samples are counted per enemy class in the `samples` table.
+
+A battle is only who is fighting over which room, so it lives in memory and isn't saved; a restart ends every battle. A change to a room's enemies marks the room dirty so it is saved, but only cleared rooms are broadcast, so fighting never reveals an unexplored room.
 
 How many of each discoverable players have collected belongs to the world, not a room or player, and is stored in the `discovered` table. Clients send `collect` with a name; the server takes it from the room the player is in, ignoring any position.
 

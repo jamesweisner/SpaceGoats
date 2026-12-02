@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import BattleView from './BattleView.vue'
 import CityView from './CityView.vue'
 import MapCanvas from './MapCanvas.vue'
 import RoomView from './RoomView.vue'
@@ -16,6 +17,11 @@ const me = computed(() => world.players.get(world.you))
 const myRoom = computed(() => me.value && world.rooms.get(roomKey(me.value.x, me.value.y)))
 const cityView = ref<InstanceType<typeof CityView>>()
 
+// While the Battle View is open you can't move; retreat first.
+function move(dir: Dir) {
+  if (!world.battle) game.move(dir)
+}
+
 // Matched by physical key position (e.code), so WASD works on any keyboard layout.
 const keys: Record<string, Dir> = {
   KeyW: 'n', KeyA: 'w', KeyS: 's', KeyD: 'e',
@@ -30,6 +36,7 @@ let keyTimer: number | undefined
 
 function playKeyQueue() {
   keyTimer = undefined
+  if (world.battle) keyQueue = [] // Moves queued before the battle began are dropped.
   if (keyQueue.length === 0) return
   const wait = lastKeyMove + REPEAT_MS - performance.now()
   if (wait > 0) {
@@ -37,14 +44,14 @@ function playKeyQueue() {
     return
   }
   lastKeyMove = performance.now()
-  game.move(keyQueue.shift()!)
+  move(keyQueue.shift()!)
   if (keyQueue.length > 0) keyTimer = setTimeout(playKeyQueue, REPEAT_MS)
 }
 
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return // Leave browser shortcuts alone.
   const dir = keys[e.code]
-  if (!dir) return
+  if (!dir || world.battle) return
   e.preventDefault()
   if (e.repeat && (keyQueue.length > 0 || performance.now() - lastKeyMove < REPEAT_MS)) return
   keyQueue.push(dir)
@@ -59,7 +66,7 @@ onUnmounted(() => {
 
 <template>
   <main>
-    <MapCanvas v-if="world.ready" :world="world" @move="game.move" />
+    <MapCanvas v-if="world.ready" :world="world" @move="move" />
     <p v-else>Connecting…</p>
     <RoomView
       v-if="me && myRoom"
@@ -73,7 +80,8 @@ onUnmounted(() => {
       <span v-if="me">· room ({{ me.x }}, {{ me.y }}) · {{ world.players.size }} online</span>
       <button v-if="world.ready" class="open-city" @click="cityView?.open()">City</button>
     </p>
-    <CityView ref="cityView" :discoveries="world.discoveries" />
+    <CityView ref="cityView" :discoveries="world.discoveries" :samples="world.samples" />
+    <BattleView :battle="world.battle" @attack="game.attack" @retreat="game.retreat" />
   </main>
 </template>
 

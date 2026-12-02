@@ -16,6 +16,8 @@ type Room struct {
 	// Names of the discoverables in the room that nobody has collected yet. A
 	// room may hold several, including several of the same one.
 	Discoverables []string
+	// Alien plants in the room. Players can't enter until every one is defeated.
+	Enemies []Enemy
 }
 
 // level points at the room's level in a network.
@@ -41,7 +43,7 @@ func generateRooms(seed uint64) map[Pos]*Room {
 	noise := newValueNoise(rng, noiseCell)
 
 	rooms := map[Pos]*Room{}
-	var outer []Pos // Every room but the center, in a fixed order so the seed alone decides where discoverables go.
+	var outer []Pos // Every room but the center, in a fixed order so the seed alone decides where discoverables and enemies go.
 	for y := -worldRadius; y <= worldRadius; y++ {
 		for x := -worldRadius; x <= worldRadius; x++ {
 			if !inWorld(x, y) {
@@ -66,6 +68,8 @@ func generateRooms(seed uint64) map[Pos]*Room {
 			r.Discoverables = append(r.Discoverables, d.Name)
 		}
 	}
+	// Enemies grow everywhere but the center, where players start.
+	spawnEnemies(rng, rooms, outer)
 	// The one road network and the one power grid grow outward from the center room.
 	rooms[Pos{}].Roads = 1
 	rooms[Pos{}].Power = 1

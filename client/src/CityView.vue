@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Discovery } from './net'
+import type { Discovery, Sample } from './net'
 import { KIND_NAMES, discoverableSvg } from './discoverables'
 import { svgUrl } from './roomImage'
 
-const props = defineProps<{ discoveries: Discovery[] }>()
+const props = defineProps<{ discoveries: Discovery[]; samples: Sample[] }>()
 
 const dialog = ref<HTMLDialogElement>()
 defineExpose({ open: () => dialog.value?.showModal() })
@@ -40,6 +40,22 @@ function onClick(e: MouseEvent) {
           <td>{{ d.name }}</td>
           <td class="count">{{ d.found }}</td>
           <td class="count">{{ d.remaining }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <!-- One sample of each enemy defeated. -->
+    <table>
+      <thead>
+        <tr>
+          <th colspan="2">Biological samples</th>
+          <th>Collected</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="s in samples" :key="s.class">
+          <td class="icon"><img :src="svgUrl(discoverableSvg('plant'))" alt="" /></td>
+          <td>{{ s.class }}</td>
+          <td class="count">{{ s.count }}</td>
         </tr>
       </tbody>
     </table>

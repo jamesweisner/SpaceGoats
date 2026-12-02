@@ -119,3 +119,53 @@ func TestDiscoverablePlacement(t *testing.T) {
 		}
 	}
 }
+
+func TestEnemyPlacement(t *testing.T) {
+	for seed := uint64(0); seed < 5; seed++ {
+		rooms := generateRooms(seed)
+		if len(rooms[Pos{}].Enemies) > 0 {
+			t.Fatalf("seed %d: center room has enemies", seed)
+		}
+		ids := map[int]bool{}
+		occupied := 0
+		var inner, outer []int // Levels and counts per room near the center and near the rim.
+		for p, r := range rooms {
+			if len(r.Enemies) > 0 {
+				occupied++
+			}
+			d := math.Hypot(float64(p.X), float64(p.Y)) / worldRadius
+			for _, e := range r.Enemies {
+				c := enemyClass(e.Class)
+				if c == nil || e.Level < 1 || e.Level > maxLevel || e.HP != maxHP(e.Level, c.Pool) || ids[e.ID] {
+					t.Fatalf("seed %d room %v: bad enemy %+v", seed, p, e)
+				}
+				ids[e.ID] = true
+				if c.Spawn[zoneOf(d, r.Temperature)] == 0 {
+					t.Fatalf("seed %d room %v: %s can't grow in this zone", seed, p, e.Class)
+				}
+				if d < 0.2 {
+					inner = append(inner, e.Level)
+				} else if d > 0.9 {
+					outer = append(outer, e.Level)
+				}
+			}
+		}
+		if occupied*4 < len(rooms)*3 {
+			t.Fatalf("seed %d: only %d of %d rooms have enemies, want most", seed, occupied, len(rooms))
+		}
+		if mean(inner) > 25 || mean(outer) < 85 {
+			t.Fatalf("seed %d: mean level %.0f near the center and %.0f near the rim", seed, mean(inner), mean(outer))
+		}
+		if per := float64(len(outer)) / float64(len(inner)); per < 1 {
+			t.Fatalf("seed %d: fewer enemies near the rim than the center", seed)
+		}
+	}
+}
+
+func mean(xs []int) float64 {
+	sum := 0
+	for _, x := range xs {
+		sum += x
+	}
+	return float64(sum) / float64(len(xs))
+}

@@ -21,9 +21,12 @@ var schema = []string{
 		seed INTEGER NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS players (
-		id TEXT PRIMARY KEY,
-		x  INTEGER NOT NULL,
-		y  INTEGER NOT NULL
+		id     TEXT PRIMARY KEY,
+		x      INTEGER NOT NULL,
+		y      INTEGER NOT NULL,
+		hp     INTEGER NOT NULL,
+		xp     INTEGER NOT NULL,
+		status TEXT NOT NULL -- One digit per status effect: how many are stacked.
 	)`,
 	`CREATE TABLE IF NOT EXISTS rooms (
 		x           INTEGER NOT NULL,
@@ -34,12 +37,18 @@ var schema = []string{
 		roads       INTEGER NOT NULL DEFAULT 0,
 		power       INTEGER NOT NULL DEFAULT 0,
 		discoverables TEXT NOT NULL, -- JSON array of the names not yet collected.
+		enemies     TEXT NOT NULL, -- JSON array of the enemies not yet defeated.
 		PRIMARY KEY (x, y)
 	)`,
 	// How many of each discoverable players have collected in this world.
 	`CREATE TABLE IF NOT EXISTS discovered (
 		name  TEXT PRIMARY KEY,
 		found INTEGER NOT NULL
+	)`,
+	// How many biological samples of each enemy class the city holds.
+	`CREATE TABLE IF NOT EXISTS samples (
+		class TEXT PRIMARY KEY,
+		count INTEGER NOT NULL
 	)`,
 	// Construction jobs in progress, one per network ("roads" or "power") per
 	// room, with when each started and finishes (Unix milliseconds).
@@ -90,7 +99,7 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 		return 0, nil, false, err
 	}
 
-	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear, roads, power, discoverables FROM rooms`)
+	rows, err := s.db.Query(`SELECT x, y, temperature, ore, is_clear, roads, power, discoverables, enemies FROM rooms`)
 	if err != nil {
 		return 0, nil, false, fmt.Errorf("%w (%s)", err, staleDB)
 	}
@@ -100,11 +109,14 @@ func (s *Store) LoadWorld() (seed uint64, rooms map[Pos]*Room, ok bool, err erro
 	for rows.Next() {
 		var p Pos
 		var r Room
-		var found string
-		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear, &r.Roads, &r.Power, &found); err != nil {
+		var found, enemies string
+		if err := rows.Scan(&p.X, &p.Y, &r.Temperature, &r.Ore, &r.IsClear, &r.Roads, &r.Power, &found, &enemies); err != nil {
 			return 0, nil, false, err
 		}
 		if err := json.Unmarshal([]byte(found), &r.Discoverables); err != nil {
+			return 0, nil, false, err
+		}
+		if err := json.Unmarshal([]byte(enemies), &r.Enemies); err != nil {
 			return 0, nil, false, err
 		}
 		rooms[p] = &r
@@ -125,9 +137,10 @@ func (s *Store) CreateWorld(seed uint64, rooms map[Pos]*Room) error {
 		return err
 	}
 	for p, r := range rooms {
-		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear, roads, power, discoverables)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.X, p.Y, r.Temperature, r.Ore, r.IsClear, r.Roads, r.Power, string(mustMarshal(r.Discoverables)))
+		_, err := tx.Exec(`INSERT INTO rooms (x, y, temperature, ore, is_clear, roads, power, discoverables, enemies)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.X, p.Y, r.Temperature, r.Ore, r.IsClear, r.Roads, r.Power,
+			string(mustMarshal(r.Discoverables)), string(mustMarshal(r.Enemies)))
 		if err != nil {
 			return fmt.Errorf("%w (%s)", err, staleDB)
 		}
@@ -135,21 +148,24 @@ func (s *Store) CreateWorld(seed uint64, rooms map[Pos]*Room) error {
 	return tx.Commit()
 }
 
-func (s *Store) LoadPlayers() (map[string]Pos, error) {
-	rows, err := s.db.Query(`SELECT id, x, y FROM players`)
+func (s *Store) LoadPlayers() (map[string]*Player, error) {
+	rows, err := s.db.Query(`SELECT id, x, y, hp, xp, status FROM players`)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w (%s)", err, staleDB)
 	}
 	defer rows.Close()
 
-	players := map[string]Pos{}
+	players := map[string]*Player{}
 	for rows.Next() {
-		var id string
-		var p Pos
-		if err := rows.Scan(&id, &p.X, &p.Y); err != nil {
+		var id, status string
+		var p Player
+		if err := rows.Scan(&id, &p.Pos.X, &p.Pos.Y, &p.HP, &p.XP, &status); err != nil {
 			return nil, err
 		}
-		players[id] = p
+		if p.Status, err = parseStatus(status); err != nil {
+			return nil, err
+		}
+		players[id] = &p
 	}
 	return players, rows.Err()
 }
@@ -174,6 +190,26 @@ func (s *Store) LoadDiscovered() (map[string]int, error) {
 	return discovered, rows.Err()
 }
 
+// LoadSamples returns how many biological samples of each enemy class the city holds.
+func (s *Store) LoadSamples() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT class, count FROM samples`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	samples := map[string]int{}
+	for rows.Next() {
+		var class string
+		var count int
+		if err := rows.Scan(&class, &count); err != nil {
+			return nil, err
+		}
+		samples[class] = count
+	}
+	return samples, rows.Err()
+}
+
 // LoadConstructions returns when each construction job started and finishes.
 func (s *Store) LoadConstructions() (map[job]construction, error) {
 	rows, err := s.db.Query(`SELECT x, y, network, started_at, done_at FROM constructions`)
@@ -195,9 +231,9 @@ func (s *Store) LoadConstructions() (map[job]construction, error) {
 }
 
 // Save writes one batch of dirty state in a single transaction. A zero
-// construction means there is no job, so its row is deleted. discovered
-// holds only the counts that changed.
-func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions map[job]construction, discovered map[string]int) error {
+// construction means there is no job, so its row is deleted. discovered and
+// samples hold only the counts that changed.
+func (s *Store) Save(players map[string]Player, rooms map[Pos]Room, constructions map[job]construction, discovered, samples map[string]int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -205,15 +241,17 @@ func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions m
 	defer tx.Rollback()
 
 	for id, p := range players {
-		_, err := tx.Exec(`INSERT INTO players (id, x, y) VALUES (?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y`, id, p.X, p.Y)
+		_, err := tx.Exec(`INSERT INTO players (id, x, y, hp, xp, status) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y,
+				hp = excluded.hp, xp = excluded.xp, status = excluded.status`,
+			id, p.Pos.X, p.Pos.Y, p.HP, p.XP, p.Status.String())
 		if err != nil {
 			return err
 		}
 	}
 	for p, r := range rooms {
-		_, err := tx.Exec(`UPDATE rooms SET is_clear = ?, roads = ?, power = ?, discoverables = ? WHERE x = ? AND y = ?`,
-			r.IsClear, r.Roads, r.Power, string(mustMarshal(r.Discoverables)), p.X, p.Y)
+		_, err := tx.Exec(`UPDATE rooms SET is_clear = ?, roads = ?, power = ?, discoverables = ?, enemies = ? WHERE x = ? AND y = ?`,
+			r.IsClear, r.Roads, r.Power, string(mustMarshal(r.Discoverables)), string(mustMarshal(r.Enemies)), p.X, p.Y)
 		if err != nil {
 			return err
 		}
@@ -221,6 +259,13 @@ func (s *Store) Save(players map[string]Pos, rooms map[Pos]Room, constructions m
 	for name, found := range discovered {
 		_, err := tx.Exec(`INSERT INTO discovered (name, found) VALUES (?, ?)
 			ON CONFLICT(name) DO UPDATE SET found = excluded.found`, name, found)
+		if err != nil {
+			return err
+		}
+	}
+	for class, count := range samples {
+		_, err := tx.Exec(`INSERT INTO samples (class, count) VALUES (?, ?)
+			ON CONFLICT(class) DO UPDATE SET count = excluded.count`, class, count)
 		if err != nil {
 			return err
 		}

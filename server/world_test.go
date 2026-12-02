@@ -19,6 +19,11 @@ func newTestWorld(t *testing.T, dbPath string) *World {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Most tests are about other things than fighting, so they get a world
+	// without enemies. This isn't saved, so it is the same after a reload.
+	for _, r := range w.rooms {
+		r.Enemies = nil
+	}
 	return w
 }
 
@@ -62,7 +67,7 @@ func TestMoveClearsRooms(t *testing.T) {
 	}
 	w.move("a", "n")
 	w.move("a", "e")
-	if got := w.players["a"]; got != (Pos{1, -1}) {
+	if got := w.players["a"].Pos; got != (Pos{1, -1}) {
 		t.Fatalf("at %v, want {1 -1}", got)
 	}
 	if !w.rooms[Pos{0, -1}].IsClear || !w.rooms[Pos{1, -1}].IsClear {
@@ -203,7 +208,7 @@ func TestStatePersistsAcrossRestart(t *testing.T) {
 	before := w.rooms
 
 	w = newTestWorld(t, path)
-	if got := w.players["a"]; got != (Pos{1, -1}) {
+	if got := w.players["a"].Pos; got != (Pos{1, -1}) {
 		t.Fatalf("reloaded at %v, want {1 -1}", got)
 	}
 	cleared := 0
